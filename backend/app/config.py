@@ -17,6 +17,14 @@ MAX_TRACE_STEPS = 2_000
 # Day 2 subprocess runner; the in-process tracer only knows the step cap.
 MAX_WALL_SECONDS = 10
 
+# Bounded execution queue (v2 item 3): how many runs execute at once
+# and how many may wait behind them. A run past pool + queue gets a
+# busy error instead of spawning another subprocess and degrading the
+# instance; the queue wait never eats into the run's own wall timeout,
+# which starts when a worker picks the run up.
+EXECUTION_MAX_WORKERS = 2
+EXECUTION_QUEUE_SIZE = 4
+
 # Per-value repr cap for a single variable snapshot (characters).
 MAX_SNAPSHOT_CHARS = 2_000
 

@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__, copilot, rate_limit, room_events, rooms, store
 from .config import MAX_QUESTION_CHARS, MAX_SOURCE_BYTES, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, SUPPORTED_LANGUAGES
+from .executor import ExecutionBusy, execution_queue
 from .sandbox import SandboxError, run_trace
 
 log = logging.getLogger("trace.api")
@@ -292,8 +293,17 @@ async def execute(body: ExecuteRequest, request: Request) -> dict:
     if not rate_limit.check_rate_limit(client_ip):
         return error_response(429, "rate_limited", "too many execution requests; slow down and try again")
     try:
-        # run_trace blocks on the sandbox subprocess; keep it off the loop.
-        trace = await run_in_threadpool(run_trace, body.source, body.language, body.room_id)
+        # The queue is bounded: a burst past pool + queue gets a busy
+        # error at once instead of spawning another subprocess.
+        future = execution_queue.submit(
+            run_trace, body.source, body.language, body.room_id
+        )
+    except ExecutionBusy:
+        return error_response(
+            503, "execution_busy", "execution queue is full; try again in a moment"
+        )
+    try:
+        trace = await asyncio.wrap_future(future)
     except SandboxError as exc:
         # Infrastructure failure, not user code: generic message to the
         # client, detail in the server log (which never carries user code).
