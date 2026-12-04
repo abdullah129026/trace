@@ -11,6 +11,7 @@ import {
   Language,
   ROOM_CODE_RE,
   inviteLink,
+  playbackLink,
 } from "../../../lib/room";
 
 export default function RoomPage({ params }: { params: Promise<{ code: string }> }) {
@@ -35,6 +36,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   } = useRoom(code);
 
   const [copied, setCopied] = useState(false);
+  const [playbackCopied, setPlaybackCopied] = useState(false);
 
   const copyInvite = async () => {
     try {
@@ -43,6 +45,17 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
       setTimeout(() => setCopied(false), 1500);
     } catch {
       // Clipboard unavailable; the code itself is visible to copy by hand.
+    }
+  };
+
+  const copyPlayback = async () => {
+    if (!traceId) return;
+    try {
+      await navigator.clipboard.writeText(playbackLink(traceId));
+      setPlaybackCopied(true);
+      setTimeout(() => setPlaybackCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable; the link is in the address bar by hand.
     }
   };
 
@@ -172,6 +185,22 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
               </p>
             )}
           </section>
+
+          {traceId && (
+            <section className="rounded-xl border border-line bg-card p-5">
+              <Button
+                label={
+                  playbackCopied ? "Playback link copied" : "Copy playback link"
+                }
+                variant="secondary"
+                width="100%"
+                onClick={copyPlayback}
+              />
+              <p className="mt-3 text-xs leading-relaxed text-ink-faint">
+                Opens this run in playback mode, without joining the room.
+              </p>
+            </section>
+          )}
 
           <section className="rounded-xl border border-line bg-card p-5">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-faint">

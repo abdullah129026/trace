@@ -164,3 +164,11 @@ export function askTrace(
 export function inviteLink(code: string): string {
   return `${window.location.origin}/r/${code}`;
 }
+
+/** Trace ids are uuid hex (32 lowercase hex chars), minted by the backend. */
+export const TRACE_ID_RE = /^[0-9a-f]{32}$/;
+
+/** Shareable read-only playback link for a finished trace. */
+export function playbackLink(traceId: string): string {
+  return `${window.location.origin}/t/${traceId}`;
+}
