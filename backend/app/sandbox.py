@@ -8,6 +8,7 @@ prints exactly one Trace JSON document to stdout.
 Outcomes:
 - user code ok / error / truncated -> returned as a Trace (UI-renderable)
 - wall timeout or signal kill -> returned as an error Trace naming the cause
+- trace JSON past MAX_TRACE_BYTES -> returned as an error Trace naming the cap
 - driver crash / bad JSON -> SandboxError (infrastructure failure, 500)
 """
 
@@ -26,6 +27,7 @@ from .config import (
     MAX_SOURCE_BYTES,
     MAX_STACK_FRAMES,
     MAX_STDOUT_CHARS,
+    MAX_TRACE_BYTES,
     MAX_TRACE_STEPS,
     MAX_WALL_SECONDS,
     SANDBOX_CPU_SECONDS,
@@ -124,13 +126,16 @@ def run_trace(
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            # The parent never reads child stderr (a driver traceback can
+            # quote user source lines), so discard it: buffering it whole
+            # lets one run inflate parent memory with nothing to show.
+            stderr=subprocess.DEVNULL,
             cwd=workdir,
             env=sandbox_env(),
             preexec_fn=lambda: _limit_resources(memory_bytes),
         )
         try:
-            out, err = proc.communicate(request.encode("utf-8"), timeout=wall_seconds)
+            out, _ = proc.communicate(request.encode("utf-8"), timeout=wall_seconds)
         except subprocess.TimeoutExpired:
             # The kill path: SIGKILL the runaway child, reap it, and report
             # an error Trace so the UI can render the timeout honestly.
@@ -153,6 +158,17 @@ def run_trace(
             # No stderr in the message: a driver crash traceback can quote
             # user source lines, and user code is never logged or returned.
             raise SandboxError(f"sandbox driver exited with code {proc.returncode}")
+
+        if len(out) > MAX_TRACE_BYTES:
+            # Each step repeats up to MAX_STDOUT_CHARS of stdout, so a
+            # run can return tens of megabytes; parsing, storing, and
+            # serving that would OOM the 512 MB host (64 stored traces
+            # x ~50 MB). Report it as an error trace instead: the bytes
+            # are dropped here, never parsed, stored, or returned.
+            return _killed_trace(
+                source, language, room_id,
+                f"trace output exceeded {MAX_TRACE_BYTES} byte cap",
+            )
 
         try:
             return Trace.model_validate_json(out)

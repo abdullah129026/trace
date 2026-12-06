@@ -122,6 +122,40 @@ def test_audit_hook_blocks_dangerous_events_when_armed():
         driver._hook_armed = False
 
 
+def test_trace_bytes_cap_reports_oversize_output_as_error(monkeypatch):
+    """Security pass 2026-12-06 (F1): each step repeats up to
+    MAX_STDOUT_CHARS of stdout, so one run can return tens of
+    megabytes that the parent would then parse, store, and serve.
+    Past the cap the run is an error trace, and the bytes are never
+    parsed into a Trace. The cap is patched small here so the test
+    proves the mechanism without emitting 50 MB."""
+    monkeypatch.setattr("app.sandbox.MAX_TRACE_BYTES", 1000)
+    trace = run_trace("x = 1\ny = x + 2\n", "python", room_id="LOCAL")
+    assert trace.result.status == "error"
+    assert "exceeded" in trace.result.error
+    assert "byte cap" in trace.result.error
+
+
+def test_child_stderr_is_discarded_not_buffered(monkeypatch):
+    """Security pass 2026-12-06 (F2): child stderr is never read by
+    the parent, so it is discarded instead of buffered whole, where
+    one run could inflate parent memory with nothing to show."""
+    import subprocess
+
+    real_popen = subprocess.Popen
+    seen = {}
+
+    class RecordingPopen(real_popen):
+        def __init__(self, *args, **kwargs):
+            seen.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+    trace = run_trace("x = 1\n", "python", room_id="LOCAL")
+    assert trace.result.status == "ok"
+    assert seen["stderr"] is subprocess.DEVNULL
+
+
 def test_driver_crash_error_never_carries_driver_stderr(tmp_path, monkeypatch):
     # A crashing driver prints to stderr; if that text reached the API
     # error or the server log, user source lines could leak with it.

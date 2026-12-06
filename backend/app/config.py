@@ -35,6 +35,13 @@ SNAPSHOT_PREVIEW_ITEMS = 5
 # derived from this buffer, never logged, never stored beyond the trace.
 MAX_STDOUT_CHARS = 50_000
 
+# Cap on the whole trace document the sandbox may return (bytes). Each
+# step repeats up to MAX_STDOUT_CHARS of stdout, so one run can otherwise
+# return tens of megabytes that the parent then parses, stores, and
+# serves (2,000 steps x 50 KB is ~100 MB). Past this cap the run is
+# reported as an error trace, never parsed or stored.
+MAX_TRACE_BYTES = 2 * 1024 * 1024
+
 # How many stack frames we keep per step. Deep recursion past this gets an
 # explicit marker, not a silent cut.
 MAX_STACK_FRAMES = 64
