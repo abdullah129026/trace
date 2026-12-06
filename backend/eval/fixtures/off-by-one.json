@@ -1,0 +1,363 @@
+{
+  "id": "off-by-one",
+  "bug": "range(len(xs) - 1) skips the last element, total stays 30",
+  "first_wrong_step": 2,
+  "first_wrong_line": 3,
+  "explanation": "Step 2 (line 3): range(len(xs) - 1) is range(2), so the loop only runs for i at 0 and 1, xs[2] at 30 is never added and total stays 30.",
+  "trace": {
+    "version": 1,
+    "language": "python",
+    "room_id": "LOCAL",
+    "source_lines": [
+      "xs = [10, 20, 30]",
+      "total = 0",
+      "for i in range(len(xs) - 1):",
+      "    total += xs[i]"
+    ],
+    "steps": [
+      {
+        "i": 0,
+        "line": 1,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          }
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 1,
+        "line": 2,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          }
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 2,
+        "line": 3,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 0
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 3,
+        "line": 4,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 0,
+          "i": 0
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 4,
+        "line": 3,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 10,
+          "i": 0
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 5,
+        "line": 4,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 10,
+          "i": 1
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 6,
+        "line": 3,
+        "event": "line",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 30,
+          "i": 1
+        },
+        "stdout_so_far": ""
+      },
+      {
+        "i": 7,
+        "line": 3,
+        "event": "return",
+        "stack": [
+          "<module>"
+        ],
+        "locals": {
+          "__name__": "__main__",
+          "__builtins__": {
+            "type": "dict",
+            "length": 156,
+            "preview": {
+              "__name__": "builtins",
+              "__doc__": "Built-in functions, types, exceptions, and other objects.\n\nThis module provides direct access to all 'built-in'\nidentifiers of Python; for example, builtins.len is\nthe full name for the built-in function len().\n\nThis module is not normally accessed explicitly by most\napplications, but can be useful in modules that provide\nobjects with the same name as a built-in value, but in\nwhich the built-in of that name is also needed.",
+              "__package__": "",
+              "__loader__": {
+                "type": "type",
+                "repr": "<type BuiltinImporter>",
+                "__trace_truncated__": false
+              },
+              "__spec__": {
+                "type": "ModuleSpec",
+                "repr": "ModuleSpec(name='builtins', loader=<class '_frozen_importlib.BuiltinImporter'>, origin='built-in')",
+                "__trace_truncated__": false
+              }
+            },
+            "__trace_truncated__": true
+          },
+          "xs": {
+            "type": "list",
+            "length": 3,
+            "preview": [
+              10,
+              20,
+              30
+            ],
+            "__trace_truncated__": false
+          },
+          "total": 30,
+          "i": 1
+        },
+        "stdout_so_far": ""
+      }
+    ],
+    "result": {
+      "status": "ok",
+      "steps_captured": 8,
+      "truncated": false,
+      "error": null
+    }
+  }
+}
