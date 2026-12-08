@@ -1,9 +1,19 @@
-"""Mechanical scoring for co-pilot explanations (Trace v2 item 4).
+"""Mechanical scoring for co-pilot explanations (Trace v2 items 4 and 5).
 
-The harness asks one question per fixture: does the explanation cite
-the correct first wrong step and line, and does it name only values
-that are actually in the trace? Both checks are mechanical, so the
-suite runs offline in CI with recorded explanations and no model key.
+Item 4 is the offline harness: score_explanation asks, for one fixture,
+does the explanation cite the correct first wrong step and line, and
+does it name only values that are actually in the trace? Both checks
+are mechanical, so the suite runs offline in CI with recorded
+explanations and no model key.
+
+Item 5 reuses the same rules at runtime: validate_explanation checks
+an answer before it reaches the client, against the trace it claims
+to explain. The difference is the question: the harness asks "does it
+cite the RIGHT step", validation asks "does every step and line it
+cites EXIST, and is every value it names in the trace". A text that
+cites nothing passes validation vacuously; the caller still adds the
+factual header, and the harness (not validation) is what requires a
+citation at all.
 
 Rules, each deliberately narrow:
 - Citation: the text must contain "step <i>" and "line <n>" for the
@@ -34,6 +44,8 @@ from .trace_schema import Trace
 
 _NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 _QUOTED_RE = re.compile(r'"([^"\n]*)"|\'([^\'\n]*)\'')
+_CITED_STEP_RE = re.compile(r"\bstep\s+(\d+)\b")
+_CITED_LINE_RE = re.compile(r"\bline\s+(\d+)\b")
 
 
 @dataclass
@@ -159,3 +171,66 @@ def score_fixture(fixture: EvalFixture) -> EvalScore:
     )
     score.fixture_id = fixture.fixture_id
     return score
+
+
+@dataclass
+class ValidationResult:
+    """Runtime check of one model answer against its own trace (item 5).
+
+    Unlike EvalScore, this does not know which step is "right": it
+    only checks that every step and line the text cites exists in the
+    trace, and that every number and quoted string it names is in the
+    trace. A text citing nothing is valid here; requiring a citation
+    is the harness's job, not the runtime check's.
+    """
+
+    bad_steps: list[int]
+    bad_lines: list[int]
+    invented_numbers: list[str]
+    invented_strings: list[str]
+
+    @property
+    def valid(self) -> bool:
+        return (not self.bad_steps and not self.bad_lines
+                and not self.invented_numbers and not self.invented_strings)
+
+    def failures(self) -> list[str]:
+        """One plain line per failed rule, for logs and tests."""
+        out = []
+        for step in self.bad_steps:
+            out.append(f"cites step {step}, which is not in the trace")
+        for line in self.bad_lines:
+            out.append(f"cites line {line}, which is not in the trace")
+        for number in self.invented_numbers:
+            out.append(f"invents number {number}")
+        for string in self.invented_strings:
+            out.append(f"invents string {string!r}")
+        return out
+
+
+def validate_explanation(trace: Trace, text: str) -> ValidationResult:
+    """Check a model answer against the trace it claims to explain."""
+    lowered = text.lower()
+    real_steps = {step.i for step in trace.steps}
+    bad_steps = sorted(
+        {int(n) for n in _CITED_STEP_RE.findall(lowered)}
+        - real_steps)
+    bad_lines = sorted(
+        n for n in {int(m) for m in _CITED_LINE_RE.findall(lowered)}
+        if n < 1 or n > len(trace.source_lines))
+    allowed_numbers = _allowed_numbers(trace)
+    invented_numbers = sorted(
+        {n for n in _NUMBER_RE.findall(text) if float(n) not in allowed_numbers},
+        key=float,
+    )
+    allowed_strings = _allowed_strings(trace)
+    invented_strings = sorted(
+        {s for double, single in _QUOTED_RE.findall(text)
+         for s in (double or single,) if s not in allowed_strings}
+    )
+    return ValidationResult(
+        bad_steps=bad_steps,
+        bad_lines=bad_lines,
+        invented_numbers=invented_numbers,
+        invented_strings=invented_strings,
+    )

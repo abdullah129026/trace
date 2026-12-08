@@ -204,13 +204,15 @@ async def _explain(body: CopilotRequest, request: Request) -> dict:
             503, "copilot_unavailable", "the co-pilot is not available right now; try again later"
         )
     # Log counts only: never the question, the trace, or the explanation.
-    log.info("explained trace=%s step=%d", body.trace_id, body.step_index)
+    log.info("explained trace=%s step=%d verified=%s",
+             body.trace_id, body.step_index, explanation.verified)
     step = trace.steps[body.step_index]
     return {
         "trace_id": body.trace_id,
         "step_index": body.step_index,
         "line": step.line,
-        "explanation": explanation,
+        "explanation": explanation.text,
+        "verified": explanation.verified,
     }
 
 

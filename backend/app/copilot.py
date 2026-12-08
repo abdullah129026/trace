@@ -10,12 +10,17 @@ is never logged, never returned, and never shipped to the browser.
 """
 
 import json
+import logging
 import os
+from dataclasses import dataclass
 
 import httpx
 
 from .config import COPILOT_TIMEOUT_SECONDS, MAX_QUESTION_CHARS
+from .copilot_eval import validate_explanation
 from .trace_schema import Trace
+
+log = logging.getLogger(__name__)
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
@@ -34,6 +39,18 @@ class CopilotUnavailable(Exception):
 
 class CopilotTimeout(Exception):
     """The model did not answer within the timeout budget."""
+
+
+@dataclass
+class Explanation:
+    """One model answer plus whether it passed citation validation.
+
+    verified False means the answer failed the mechanical check twice
+    (see explain_step): it is shown as unverified, never as fact.
+    """
+
+    text: str
+    verified: bool
 
 
 def build_explain_prompt(
@@ -103,17 +120,29 @@ def explain_step(
     step_index: int,
     question: str | None = None,
     call_model=None,
-) -> str:
+) -> Explanation:
     """Explain step_index of trace, optionally answering question.
 
     call_model is the injection point for tests; production passes None
-    and gets the Groq call. The returned text always cites the step and
-    line, with a factual header added when the model itself did not cite.
+    and gets the Groq call. Before the answer reaches the client it is
+    checked mechanically against the trace (every cited step and line
+    must exist, every named value must be in the trace). A failed check
+    triggers exactly one regeneration with the same prompt; if that
+    also fails, the answer is returned marked unverified instead of
+    being shown as fact. A valid answer passes through unchanged, apart
+    from the factual header added when the model itself did not cite.
     """
     messages = build_explain_prompt(trace, step_index, question)
-    text = (call_model or _call_groq)(messages)
+    call = call_model or _call_groq
+    text = call(messages)
+    validation = validate_explanation(trace, text)
+    if not validation.valid:
+        log.info("co-pilot answer failed validation (%s); regenerating once",
+                 "; ".join(validation.failures()))
+        text = call(messages)
+        validation = validate_explanation(trace, text)
     step = trace.steps[step_index]
     lowered = text.lower()
     if f"step {step.i}" not in lowered or f"line {step.line}" not in lowered:
-        return f"Step {step.i} (line {step.line}): {text.strip()}"
-    return text.strip()
+        text = f"Step {step.i} (line {step.line}): {text.strip()}"
+    return Explanation(text=text.strip(), verified=validation.valid)

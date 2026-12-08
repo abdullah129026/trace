@@ -93,8 +93,9 @@ def test_explain_with_fake_model_cites_step_and_line():
         return "user is None here, so indexing it fails."
 
     result = copilot.explain_step(make_trace(), 3, call_model=fake_model)
-    assert "Step 3" in result
-    assert "line 4" in result
+    assert "Step 3" in result.text
+    assert "line 4" in result.text
+    assert result.verified is True
     prompt_locals = json.loads(seen["messages"][-1]["content"])["locals"]
     assert prompt_locals == {"user": None}
 
@@ -119,7 +120,10 @@ def test_explain_endpoint_returns_cited_explanation(monkeypatch):
 
     def fake_explain(trace, step_index, question=None):
         assert step_index == bug_step
-        return f"Step {bug_step} (line {trace.steps[bug_step].line}): user is None here."
+        return copilot.Explanation(
+            text=f"Step {bug_step} (line {trace.steps[bug_step].line}): user is None here.",
+            verified=True,
+        )
 
     monkeypatch.setattr(copilot, "explain_step", fake_explain)
     resp = client.post(
@@ -146,7 +150,8 @@ def test_ask_endpoint_passes_question_to_copilot(monkeypatch):
 
     def fake_explain(trace, step_index, question=None):
         seen["question"] = question
-        return f"Step {step_index} (line 1): answer."
+        return copilot.Explanation(
+            text=f"Step {step_index} (line 1): answer.", verified=True)
 
     monkeypatch.setattr(copilot, "explain_step", fake_explain)
     resp = client.post(
@@ -321,4 +326,85 @@ def test_explain_keeps_model_text_that_already_cites_step_and_line():
         3,
         call_model=lambda messages: "Step 3 (line 4): user is None here.",
     )
-    assert result == "Step 3 (line 4): user is None here."
+    assert result.text == "Step 3 (line 4): user is None here."
+    assert result.verified is True
+
+
+def test_explain_valid_answer_passes_through_unchanged():
+    """Item 5 done criterion, valid half: a correct explanation is
+    returned verbatim, with no extra header and exactly one model call."""
+    calls = {"n": 0}
+
+    def fake_model(messages):
+        calls["n"] += 1
+        return "Step 3 (line 4): user is None here."
+
+    result = copilot.explain_step(make_trace(), 3, call_model=fake_model)
+    assert result.text == "Step 3 (line 4): user is None here."
+    assert result.verified is True
+    assert calls["n"] == 1
+
+
+def test_explain_regenerates_once_when_first_answer_fails_validation():
+    """Item 5: a fabricated citation triggers exactly one regeneration;
+    a good second answer is returned verified."""
+    answers = iter([
+        "Step 99 (line 4): user is 42 here.",
+        "Step 3 (line 4): user is None here.",
+    ])
+    calls = {"n": 0}
+
+    def fake_model(messages):
+        calls["n"] += 1
+        return next(answers)
+
+    result = copilot.explain_step(make_trace(), 3, call_model=fake_model)
+    assert result.text == "Step 3 (line 4): user is None here."
+    assert result.verified is True
+    assert calls["n"] == 2
+
+
+def test_explain_marks_unverified_when_regeneration_also_fails():
+    """Item 5: after one failed regeneration the answer is returned
+    marked unverified, never shown as fact, and the model is not
+    called a third time."""
+    calls = {"n": 0}
+
+    def fake_model(messages):
+        calls["n"] += 1
+        return "Step 99 (line 4): user is 42 here."
+
+    result = copilot.explain_step(make_trace(), 3, call_model=fake_model)
+    assert result.verified is False
+    assert calls["n"] == 2
+    assert "Step 99" in result.text
+
+
+def test_explain_endpoint_marks_unverified_answer(monkeypatch):
+    """End to end: a model that keeps fabricating gets one retry, and
+    the /explain response carries verified false."""
+    trace_id = _execute_buggy_trace()
+    calls = {"n": 0}
+
+    def fake_groq(messages):
+        calls["n"] += 1
+        return "Step 99 (line 4): user is 42 here."
+
+    monkeypatch.setattr(copilot, "_call_groq", fake_groq)
+    resp = client.post("/explain", json={"trace_id": trace_id, "step_index": 3})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["verified"] is False
+    assert calls["n"] == 2
+
+
+def test_explain_endpoint_marks_verified_answer(monkeypatch):
+    trace_id = _execute_buggy_trace()
+
+    def fake_groq(messages):
+        return "Step 3 (line 4): user is None here."
+
+    monkeypatch.setattr(copilot, "_call_groq", fake_groq)
+    resp = client.post("/explain", json={"trace_id": trace_id, "step_index": 3})
+    assert resp.status_code == 200
+    assert resp.json()["verified"] is True

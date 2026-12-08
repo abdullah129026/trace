@@ -14,6 +14,7 @@ from app.copilot_eval import (
     load_fixtures,
     score_explanation,
     score_fixture,
+    validate_explanation,
 )
 from app.trace_schema import Trace, TraceResult, TraceStep
 
@@ -75,6 +76,58 @@ def test_step_citation_needs_a_word_boundary():
     score = score_explanation(
         _trace(), 1, 2, "Step 10 (line 2): y is 3.")
     assert not score.cites_correct_step
+
+
+def test_validate_passes_correct_citation_and_values():
+    result = validate_explanation(
+        _trace(), "Step 1 (line 2): y is x + 2, so y is 3.")
+    assert result.valid
+    assert result.failures() == []
+
+
+def test_validate_fails_fabricated_step():
+    result = validate_explanation(_trace(), "Step 9 (line 2): y is 3.")
+    assert not result.valid
+    assert result.bad_steps == [9]
+    assert result.bad_lines == []
+    assert "cites step 9, which is not in the trace" in result.failures()
+
+
+def test_validate_fails_fabricated_line():
+    result = validate_explanation(_trace(), "Step 1 (line 9): y is 3.")
+    assert not result.valid
+    assert result.bad_lines == [9]
+    assert result.bad_steps == []
+
+
+def test_validate_fails_invented_number():
+    result = validate_explanation(_trace(), "Step 1 (line 2): y is 99.")
+    assert not result.valid
+    assert result.invented_numbers == ["99"]
+    assert result.bad_steps == [] and result.bad_lines == []
+    assert "invents number 99" in result.failures()
+
+
+def test_validate_fails_invented_quoted_string():
+    result = validate_explanation(
+        _trace(), 'Step 1 (line 2): y is called "total".')
+    assert not result.valid
+    assert result.invented_strings == ["total"]
+
+
+def test_validate_passes_text_with_no_citation():
+    # Validation checks what is cited, it does not require a citation:
+    # requiring one is the harness's job. The caller still adds the
+    # factual header for a citation-less answer.
+    result = validate_explanation(_trace(), "y is 3.")
+    assert result.valid
+
+
+def test_validate_step_citation_needs_a_word_boundary():
+    # "step 10" is one citation of a step that does not exist; it must
+    # not also read as a citation of step 1.
+    result = validate_explanation(_trace(), "Step 10 (line 2): y is 3.")
+    assert result.bad_steps == [10]
 
 
 def test_harness_scores_every_fixture():
