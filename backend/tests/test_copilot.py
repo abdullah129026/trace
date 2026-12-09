@@ -400,11 +400,23 @@ def test_explain_endpoint_marks_unverified_answer(monkeypatch):
 
 def test_explain_endpoint_marks_verified_answer(monkeypatch):
     trace_id = _execute_buggy_trace()
+    # Find the bug step from the stored trace, like the sibling test:
+    # the real tracer numbers the exception step 5 (the line-2 return
+    # is step 3), so a hardcoded "Step 3 (line 4)" misattributes the
+    # line to the wrong step and the per-step check rightly rejects it.
+    stored = client.get(f"/traces/{trace_id}").json()
+    bug_step = next(
+        s["i"]
+        for s in stored["steps"]
+        if "user" in s["locals"] and s["locals"]["user"] is None
+    )
+    bug_line = stored["steps"][bug_step]["line"]
 
     def fake_groq(messages):
-        return "Step 3 (line 4): user is None here."
+        return f"Step {bug_step} (line {bug_line}): user is None here."
 
     monkeypatch.setattr(copilot, "_call_groq", fake_groq)
-    resp = client.post("/explain", json={"trace_id": trace_id, "step_index": 3})
+    resp = client.post(
+        "/explain", json={"trace_id": trace_id, "step_index": bug_step})
     assert resp.status_code == 200
     assert resp.json()["verified"] is True

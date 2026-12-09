@@ -26,6 +26,14 @@ Rules, each deliberately narrow:
   dunder keys (``__name__``, ``__builtins__``) skipped, because the
   tracer records the builtins module in every module-level step and
   its docstring would otherwise admit almost any number.
+  Runtime validation (item 5) is stricter than the harness: when the
+  text cites one or more steps, a named value must appear in a cited
+  step's own snapshot (its step index, line, source line, stdout, and
+  locals), not just somewhere in the trace, so a value from a later
+  step cannot be attributed to an earlier one. A text that cites no
+  step falls back to the trace-wide set. The harness (item 4) keeps
+  the trace-wide rule: it scores recorded explanations against a
+  declared wrong step, and its fixtures cite that step.
 
 What the rules cannot catch is documented, not hidden: a wrong
 variable name, or a number that happens to appear somewhere in the
@@ -82,6 +90,29 @@ def _user_locals(step) -> dict:
     return {k: v for k, v in step.locals.items() if not k.startswith("__")}
 
 
+def _numbers_in(text: str) -> set[float]:
+    """Numbers named in a block of trace text, compared as floats."""
+    return {float(n) for n in _NUMBER_RE.findall(text)}
+
+
+def _strings_in(text: str) -> set[str]:
+    """Quoted strings named in a block of trace text."""
+    return {double or single
+            for double, single in _QUOTED_RE.findall(text)}
+
+
+def _step_snapshot_text(step, source_lines: list[str]) -> str:
+    """The user-visible text of one step's own snapshot.
+
+    Its step index, line number, the source line it executes, its
+    stdout so far, and its locals. Nothing from any other step.
+    """
+    line = (source_lines[step.line - 1]
+            if 0 < step.line <= len(source_lines) else "")
+    return (f"{step.i} {step.line}\n{line}\n{step.stdout_so_far}\n"
+            + json.dumps(_user_locals(step), default=str))
+
+
 def _allowed_numbers(trace: Trace) -> set[float]:
     """Numbers an explanation may name, from the trace itself."""
     text = "\n".join(trace.source_lines)
@@ -89,7 +120,7 @@ def _allowed_numbers(trace: Trace) -> set[float]:
         text += f"\n{step.i} {step.line}"
         text += "\n" + step.stdout_so_far
         text += "\n" + json.dumps(_user_locals(step), default=str)
-    return {float(n) for n in _NUMBER_RE.findall(text)}
+    return _numbers_in(text)
 
 
 def _allowed_strings(trace: Trace) -> set[str]:
@@ -98,10 +129,7 @@ def _allowed_strings(trace: Trace) -> set[str]:
     for step in trace.steps:
         text += "\n" + step.stdout_so_far
         text += "\n" + json.dumps(_user_locals(step), default=str)
-    found = set()
-    for double, single in _QUOTED_RE.findall(text):
-        found.add(double or single)
-    return found
+    return _strings_in(text)
 
 
 def score_explanation(trace: Trace, expected_step: int,
@@ -181,7 +209,9 @@ class ValidationResult:
     only checks that every step and line the text cites exists in the
     trace, and that every number and quoted string it names is in the
     trace. A text citing nothing is valid here; requiring a citation
-    is the harness's job, not the runtime check's.
+    is the harness's job, not the runtime check's. When the text does
+    cite steps, the value check is per step: a named value must appear
+    in a cited step's own snapshot, not just somewhere in the trace.
     """
 
     bad_steps: list[int]
@@ -209,7 +239,12 @@ class ValidationResult:
 
 
 def validate_explanation(trace: Trace, text: str) -> ValidationResult:
-    """Check a model answer against the trace it claims to explain."""
+    """Check a model answer against the trace it claims to explain.
+
+    A value named alongside a step citation must appear in that
+    step's own snapshot; only a text that cites no step at all is
+    checked against the whole trace.
+    """
     lowered = text.lower()
     real_steps = {step.i for step in trace.steps}
     bad_steps = sorted(
@@ -218,12 +253,22 @@ def validate_explanation(trace: Trace, text: str) -> ValidationResult:
     bad_lines = sorted(
         n for n in {int(m) for m in _CITED_LINE_RE.findall(lowered)}
         if n < 1 or n > len(trace.source_lines))
-    allowed_numbers = _allowed_numbers(trace)
+    cited_steps = ({int(n) for n in _CITED_STEP_RE.findall(lowered)}
+                   & real_steps)
+    if cited_steps:
+        snapshots = [_step_snapshot_text(step, trace.source_lines)
+                     for step in trace.steps if step.i in cited_steps]
+        allowed_numbers = set().union(
+            *(_numbers_in(s) for s in snapshots))
+        allowed_strings = set().union(
+            *(_strings_in(s) for s in snapshots))
+    else:
+        allowed_numbers = _allowed_numbers(trace)
+        allowed_strings = _allowed_strings(trace)
     invented_numbers = sorted(
         {n for n in _NUMBER_RE.findall(text) if float(n) not in allowed_numbers},
         key=float,
     )
-    allowed_strings = _allowed_strings(trace)
     invented_strings = sorted(
         {s for double, single in _QUOTED_RE.findall(text)
          for s in (double or single,) if s not in allowed_strings}

@@ -130,6 +130,56 @@ def test_validate_step_citation_needs_a_word_boundary():
     assert result.bad_steps == [10]
 
 
+def test_validate_fails_value_from_another_step():
+    # 3 is real (step 1's y), but the text attributes it to step 0,
+    # whose snapshot has no 3: per-step, not trace-wide.
+    result = validate_explanation(_trace(), "Step 0 (line 1): y is 3.")
+    assert not result.valid
+    assert result.invented_numbers == ["3"]
+    assert result.bad_steps == [] and result.bad_lines == []
+
+
+def test_validate_passes_value_from_the_cited_step():
+    result = validate_explanation(_trace(), "Step 0 (line 1): x is 1.")
+    assert result.valid
+    assert result.failures() == []
+
+
+def test_validate_passes_value_from_any_cited_step():
+    # Citing both steps allows values from either snapshot.
+    result = validate_explanation(
+        _trace(),
+        "Step 0 (line 1) sets x to 1, then step 1 (line 2) makes y 3.")
+    assert result.valid
+
+
+def _string_trace() -> Trace:
+    return Trace(
+        language="python",
+        room_id="LOCAL",
+        source_lines=["x = 1", "name = 'ada'"],
+        steps=[
+            TraceStep(i=0, line=1, event="line", stack=[], locals={"x": 1}),
+            TraceStep(i=1, line=2, event="line", stack=[],
+                      locals={"x": 1, "name": "ada"}),
+        ],
+        result=TraceResult(status="ok", steps_captured=2),
+    )
+
+
+def test_validate_fails_string_from_another_step():
+    result = validate_explanation(
+        _string_trace(), 'Step 0 (line 1): the name is "ada".')
+    assert not result.valid
+    assert result.invented_strings == ["ada"]
+
+
+def test_validate_passes_string_from_the_cited_step():
+    result = validate_explanation(
+        _string_trace(), 'Step 1 (line 2): the name is "ada".')
+    assert result.valid
+
+
 def test_harness_scores_every_fixture():
     """The suite itself, as CI runs it: every recorded explanation
     passes, and the deliberately wrong one fails."""
