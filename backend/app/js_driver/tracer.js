@@ -15,7 +15,6 @@ const vm = require("vm");
 const acorn = require("acorn");
 
 const TRUNCATED_KEY = "__trace_truncated__";
-const STEP_LIMIT = { __trace_step_limit: true }; // identity-compared, never serialized
 const FRAME_TRUNCATED = "<frames truncated>";
 
 function readRequest() {
@@ -322,50 +321,6 @@ function instrument(program, analysis) {
 /* Runtime: snapshot, step recording, vm sandbox                       */
 /* ------------------------------------------------------------------ */
 
-function snapshotValue(value, caps, depth, seen) {
-  if (value === null || value === undefined) return value;
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : String(value); // NaN/Infinity are not JSON-safe
-  }
-  if (typeof value === "string") {
-    if (value.length <= caps.snapshotChars) return value;
-    return { type: "string", value: value.slice(0, caps.snapshotChars), [TRUNCATED_KEY]: true };
-  }
-  if (typeof value === "function") {
-    const label = value.name ? `[Function ${value.name}]` : "[Function anonymous]";
-    return { type: "function", repr: label, [TRUNCATED_KEY]: false };
-  }
-  if (typeof value !== "object") {
-    return { type: typeof value, repr: String(value), [TRUNCATED_KEY]: false }; // bigint, symbol
-  }
-  if (seen.has(value)) return { type: "object", [TRUNCATED_KEY]: true, circular: true };
-  if (depth >= 3) return { type: Array.isArray(value) ? "array" : "object", [TRUNCATED_KEY]: true };
-  seen.add(value);
-
-  const child = (v) => snapshotValue(v, caps, depth + 1, seen);
-  const cut = (v) => v !== null && typeof v === "object" && v[TRUNCATED_KEY] === true;
-
-  if (Array.isArray(value)) {
-    const preview = value.slice(0, caps.previewItems).map(child);
-    return {
-      type: "array",
-      length: value.length,
-      preview,
-      [TRUNCATED_KEY]: value.length > caps.previewItems || preview.some(cut),
-    };
-  }
-  const keys = Object.keys(value);
-  const preview = {};
-  for (const k of keys.slice(0, caps.previewItems)) preview[k] = child(value[k]);
-  return {
-    type: "object",
-    length: keys.length,
-    preview,
-    [TRUNCATED_KEY]: keys.length > caps.previewItems || Object.values(preview).some(cut),
-  };
-}
-
 function makeTrace(req, steps, result) {
   return {
     version: 1,
@@ -409,98 +364,155 @@ function traceRequest(req) {
 
   const { code, STEP, ENTER, EXIT } = instrument(program, analysis);
 
-  // --- sandboxed runtime state ---
-  const steps = [];
-  const stack = ["<main>"];
-  let depth = 0;
-  let stepCount = 0;
-  let stdoutBuf = "";
-
-  const formatArg = (a) => {
-    if (typeof a === "string") return a;
-    if (a === undefined) return "undefined";
-    try {
-      const j = JSON.stringify(a);
-      return j === undefined ? String(a) : j;
-    } catch {
-      return String(a);
-    }
-  };
-
-  const sandbox = {
-    [STEP]: (line, pairs, event) => {
-      stepCount++;
-      // The cap exception propagates through user try/finally (exits still
-      // fire, so the stack stays accurate). If user code catches it, the
-      // vm timeout below is the backstop; the parent wall timeout is the
-      // last one. See ADR-002.
-      if (stepCount > maxSteps) throw STEP_LIMIT;
-      const locals = {};
-      for (const [name, getter] of pairs) {
+  // --- sandboxed runtime ---
+  // NOTHING from the host realm may enter the context: any host object
+  // (a callback, console.log, even the sandbox object's prototype) hands
+  // user code the host Function constructor via .constructor, and
+  // `hostFn.constructor("return process")()` walks straight out of the
+  // vm (proven by the item 6 battery). So the step/enter/exit hooks and
+  // console are defined by a setup script INSIDE the context, closing
+  // over in-context state; the host only reads the finished steps back
+  // out. codeGeneration off additionally blocks eval/Function strings
+  // for the context's own intrinsics.
+  const sandbox = Object.create(null);
+  const context = vm.createContext(sandbox, {
+    codeGeneration: { strings: false, wasm: false },
+  });
+  const setup = `
+    (() => {
+      const TRUNCATED_KEY = ${JSON.stringify(TRUNCATED_KEY)};
+      const FRAME_TRUNCATED = ${JSON.stringify(FRAME_TRUNCATED)};
+      const caps = ${JSON.stringify(caps)};
+      const maxSteps = ${JSON.stringify(maxSteps)};
+      // Captured before user code runs: tampering with Object.keys and
+      // friends must not recurse into the step hook or forge snapshots.
+      const _keys = Object.keys;
+      const _values = Object.values;
+      const _isArray = Array.isArray;
+      const _isFinite = Number.isFinite;
+      const _stringify = JSON.stringify;
+      const _slice = Array.prototype.slice;
+      const snapshotValue = (value, caps, depth, seen) => {
+        if (value === null || value === undefined) return value;
+        if (typeof value === "boolean") return value;
+        if (typeof value === "number") {
+          return _isFinite(value) ? value : String(value);
+        }
+        if (typeof value === "string") {
+          if (value.length <= caps.snapshotChars) return value;
+          return { type: "string", value: value.slice(0, caps.snapshotChars), [TRUNCATED_KEY]: true };
+        }
+        if (typeof value === "function") {
+          const label = value.name ? "[Function " + value.name + "]" : "[Function anonymous]";
+          return { type: "function", repr: label, [TRUNCATED_KEY]: false };
+        }
+        if (typeof value !== "object") {
+          return { type: typeof value, repr: String(value), [TRUNCATED_KEY]: false };
+        }
+        if (seen.has(value)) return { type: "object", [TRUNCATED_KEY]: true, circular: true };
+        if (depth >= 3) return { type: _isArray(value) ? "array" : "object", [TRUNCATED_KEY]: true };
+        seen.add(value);
+        const child = (v) => snapshotValue(v, caps, depth + 1, seen);
+        const cut = (v) => v !== null && typeof v === "object" && v[TRUNCATED_KEY] === true;
+        if (_isArray(value)) {
+          const preview = value.slice(0, caps.previewItems).map(child);
+          return {
+            type: "array",
+            length: value.length,
+            preview,
+            [TRUNCATED_KEY]: value.length > caps.previewItems || preview.some(cut),
+          };
+        }
+        const keys = _keys(value);
+        const preview = {};
+        for (const k of keys.slice(0, caps.previewItems)) preview[k] = child(value[k]);
+        return {
+          type: "object",
+          length: keys.length,
+          preview,
+          [TRUNCATED_KEY]: keys.length > caps.previewItems || _values(preview).some(cut),
+        };
+      };
+      const steps = [];
+      const stack = ["<main>"];
+      const sentinel = { __trace_step_limit: true };
+      let depth = 0;
+      let stepCount = 0;
+      let stdoutBuf = "";
+      const formatArg = (a) => {
+        if (typeof a === "string") return a;
+        if (a === undefined) return "undefined";
         try {
-          locals[name] = snapshotValue(getter(), caps, 0, new Set());
+          const j = _stringify(a);
+          return j === undefined ? String(a) : j;
         } catch {
-          // TDZ or out-of-scope name: skip it rather than lie about it.
+          return String(a);
+        }
+      };
+      globalThis[${JSON.stringify(STEP)}] = (line, pairs, event) => {
+        stepCount++;
+        // The cap exception propagates through user try/finally (exits
+        // still fire, so the stack stays accurate). If user code catches
+        // it, the vm timeout is the backstop; the parent wall timeout is
+        // the last one. See ADR-002.
+        if (stepCount > maxSteps) throw sentinel;
+        const locals = {};
+        for (const [name, getter] of pairs) {
+          try {
+            locals[name] = snapshotValue(getter(), caps, 0, new Set());
+          } catch {
+            // TDZ or out-of-scope name: skip it rather than lie.
+          }
+        }
+        const frameNames = _slice.call(stack);
+        if (depth > caps.maxFrames) frameNames[frameNames.length - 1] = "<" + (depth - caps.maxFrames) + " frames truncated>";
+        steps.push({
+          i: steps.length,
+          line,
+          event: event || "line",
+          stack: frameNames,
+          locals,
+          stdout_so_far: stdoutBuf.slice(-caps.maxStdout),
+        });
+      };
+      globalThis[${JSON.stringify(ENTER)}] = (name) => {
+        depth++;
+        if (depth <= caps.maxFrames) stack.push(name);
+        else if (depth === caps.maxFrames + 1) stack.push(FRAME_TRUNCATED);
+      };
+      globalThis[${JSON.stringify(EXIT)}] = () => {
+        if (depth <= caps.maxFrames + 1) stack.pop();
+        depth--;
+      };
+      globalThis.console = {
+        log: (...args) => {
+          stdoutBuf += args.map(formatArg).join(" ") + "\\n";
+        },
+      };
+      // Deliberately small global surface: no require, process, Buffer,
+      // timers, or fetch (a fresh vm context has none of those), and the
+      // extra intrinsics a context starts with (eval, Function, Symbol,
+      // WebAssembly, ...) are deleted so the surface stays the list
+      // below. Anything else is a ReferenceError, an honest error trace.
+      const keep = new Set([
+        "globalThis", "console", "Math", "JSON", "Object", "Array",
+        "String", "Number", "Boolean", "Date", "RegExp", "Error",
+        "TypeError", "RangeError", "ReferenceError", "SyntaxError",
+        "EvalError", "URIError", "Map", "Set", "WeakMap", "WeakSet",
+        "Promise", "parseInt", "parseFloat", "isNaN", "isFinite",
+        "Infinity", "NaN", "undefined",
+        ${JSON.stringify(STEP)}, ${JSON.stringify(ENTER)}, ${JSON.stringify(EXIT)},
+      ]);
+      for (const name of Object.getOwnPropertyNames(globalThis)) {
+        if (!keep.has(name)) {
+          try { delete globalThis[name]; } catch {}
         }
       }
-      const frameNames = stack.slice();
-      if (depth > caps.maxFrames) frameNames[frameNames.length - 1] = `<${depth - caps.maxFrames} frames truncated>`;
-      steps.push({
-        i: steps.length,
-        line,
-        event: event || "line",
-        stack: frameNames,
-        locals,
-        stdout_so_far: stdoutBuf.slice(-caps.maxStdout),
-      });
-    },
-    [ENTER]: (name) => {
-      depth++;
-      if (depth <= caps.maxFrames) stack.push(name);
-      else if (depth === caps.maxFrames + 1) stack.push(FRAME_TRUNCATED);
-    },
-    [EXIT]: () => {
-      if (depth <= caps.maxFrames + 1) stack.pop();
-      depth--;
-    },
-    console: {
-      log: (...args) => {
-        stdoutBuf += args.map(formatArg).join(" ") + "\n";
-      },
-    },
-    // Deliberately small global surface: no require, process, Buffer,
-    // timers, or fetch. Anything else is a ReferenceError, which becomes
-    // an honest error trace.
-    Math,
-    JSON,
-    Object,
-    Array,
-    String,
-    Number,
-    Boolean,
-    Date,
-    RegExp,
-    Error,
-    TypeError,
-    RangeError,
-    ReferenceError,
-    SyntaxError,
-    EvalError,
-    URIError,
-    Map,
-    Set,
-    WeakMap,
-    WeakSet,
-    Promise,
-    parseInt,
-    parseFloat,
-    isNaN,
-    isFinite,
-    Infinity,
-    NaN,
-    undefined,
-  };
-  const context = vm.createContext(sandbox);
+      return { steps, sentinel };
+    })()
+  `;
+  const state = vm.runInContext(setup, context);
+  const steps = state.steps;
 
   // Fires before the parent's wall timeout so the driver can report the
   // timeout as a trace result instead of being SIGKILLed mid-run.
@@ -509,7 +521,7 @@ function traceRequest(req) {
   try {
     vm.runInContext(code, context, { timeout: vmTimeoutMs });
   } catch (e) {
-    if (e === STEP_LIMIT) {
+    if (e === state.sentinel) {
       return makeTrace(req, steps, { status: "truncated", steps_captured: steps.length, truncated: true });
     }
     const message =
