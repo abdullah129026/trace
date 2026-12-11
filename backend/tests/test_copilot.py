@@ -330,6 +330,19 @@ def test_explain_keeps_model_text_that_already_cites_step_and_line():
     assert result.verified is True
 
 
+def test_explain_header_not_suppressed_by_step_number_substring():
+    """Security pass 2026-12-11: "step 3" matching inside "Step 30"
+    (and "line 4" inside "line 40") suppressed the factual header, so
+    a misattributed answer stood as if it explained the selected step."""
+    result = copilot.explain_step(
+        make_trace(),
+        3,
+        call_model=lambda messages: "Step 30 (line 40): user is None here.",
+    )
+    assert result.text.startswith("Step 3 (line 4): Step 30 (line 40):")
+    assert result.verified is False
+
+
 def test_explain_valid_answer_passes_through_unchanged():
     """Item 5 done criterion, valid half: a correct explanation is
     returned verbatim, with no extra header and exactly one model call."""

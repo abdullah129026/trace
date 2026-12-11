@@ -126,6 +126,9 @@ export interface CopilotAnswer {
   step_index: number;
   line: number;
   explanation: string;
+  // False when the answer failed the backend citation check twice; the
+  // panel must label it unverified instead of presenting it as fact.
+  verified: boolean;
 }
 
 async function copilotQuery(

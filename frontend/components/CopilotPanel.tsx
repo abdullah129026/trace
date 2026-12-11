@@ -33,6 +33,7 @@ export function CopilotPanel({
   actionsRef?: React.RefObject<CopilotActions | null>;
 }) {
   const [explanation, setExplanation] = useState<string | null>(null);
+  const [verified, setVerified] = useState(true);
   const [explainedStep, setExplainedStep] = useState<number | null>(null);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,6 +72,7 @@ export function CopilotPanel({
         ? await askTrace(traceId, stepIndex, question.trim())
         : await explainStep(traceId, stepIndex);
       setExplanation(body.explanation);
+      setVerified(body.verified);
       setExplainedStep(stepIndex);
       if (ask) setQuestion("");
     } catch (err) {
@@ -88,7 +90,9 @@ export function CopilotPanel({
       stopSpeaking();
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(explanation);
+    const utterance = new SpeechSynthesisUtterance(
+      verified ? explanation : `Unverified answer. ${explanation}`,
+    );
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
     utteranceRef.current = utterance;
@@ -184,6 +188,13 @@ export function CopilotPanel({
 
       {explanation && (
         <div className="mt-3 rounded-lg bg-paper px-4 py-3">
+          {!verified && (
+            <p className="mb-2 rounded-lg bg-error-soft px-3 py-2 text-sm text-error">
+              Unverified: this answer could not be grounded in the trace
+              (its citations or values did not check out), so treat it as
+              a guess, not a fact.
+            </p>
+          )}
           <p className="text-sm leading-relaxed text-ink">{explanation}</p>
           {voiceSupported && (
             <div className="mt-2">

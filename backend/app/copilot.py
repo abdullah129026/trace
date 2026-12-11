@@ -11,6 +11,7 @@ is never logged, never returned, and never shipped to the browser.
 
 import json
 import logging
+import re
 import os
 from dataclasses import dataclass
 
@@ -137,12 +138,17 @@ def explain_step(
     text = call(messages)
     validation = validate_explanation(trace, text)
     if not validation.valid:
-        log.info("co-pilot answer failed validation (%s); regenerating once",
-                 "; ".join(validation.failures()))
+        # Counts only: failure details quote model-invented strings,
+        # which can echo trace values into the log.
+        log.info("co-pilot answer failed validation (%d failures); "
+                 "regenerating once", len(validation.failures()))
         text = call(messages)
         validation = validate_explanation(trace, text)
     step = trace.steps[step_index]
     lowered = text.lower()
-    if f"step {step.i}" not in lowered or f"line {step.line}" not in lowered:
+    # Word boundaries: "step 3" must not match inside "Step 30", or a
+    # misattributed answer suppresses the factual header for this step.
+    if not re.search(rf"\bstep {step.i}\b", lowered) or \
+            not re.search(rf"\bline {step.line}\b", lowered):
         text = f"Step {step.i} (line {step.line}): {text.strip()}"
     return Explanation(text=text.strip(), verified=validation.valid)
