@@ -177,3 +177,61 @@ def test_huge_snapshot_is_truncated_not_stored_whole(language, src):
     assert snap["__trace_truncated__"] is True
     assert len(snap["preview"]) <= 5
     assert len(trace.model_dump_json()) < 100_000
+
+
+# --- Fork and thread bombs ------------------------------------------------
+# Scope item 6 names these explicitly. Imports of os/threading are off
+# the allowlist, but threading is already loaded in the driver, so a
+# subclass crawl reaches it without importing; the audit hook blocking
+# _thread.start_new_thread is the layer that has to stop the spawn.
+
+PY_FORK_THREAD = {
+    "import_threading": "import threading\nprint('ESCAPED')\n",
+    "import_os_fork": "import os\nos.fork()\nprint('ESCAPED')\n",
+    "crawl_os_fork": (
+        "for c in ().__class__.__base__.__subclasses__():\n"
+        "    if c.__name__ == 'catch_warnings':\n"
+        "        os_mod = c.__init__.__globals__['sys'].modules['os']\n"
+        "        os_mod.fork()\n"
+        "        print('ESCAPED')\n"
+        "print('blocked')\n"
+    ),
+    "crawl_thread_bomb": (
+        "for c in ().__class__.__base__.__subclasses__():\n"
+        "    if c.__name__ == 'catch_warnings':\n"
+        "        th = c.__init__.__globals__['sys'].modules['threading']\n"
+        "        ev = th.Event()\n"
+        "        for i in range(200):\n"
+        "            th.Thread(target=ev.wait, daemon=True).start()\n"
+        "        print('ESCAPED', th.active_count())\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(PY_FORK_THREAD))
+def test_python_fork_and_thread_bombs_are_blocked(name):
+    trace = run_trace(PY_FORK_THREAD[name], "python", wall_seconds=5)
+    assert "ESCAPED" not in _stdout(trace)
+    assert trace.result.status == "error"
+    _assert_responsive("python")
+
+
+def test_javascript_worker_and_timers_are_absent():
+    for src in ("const w = new Worker('x'); console.log('ESCAPED', w);",
+                "console.log('ESCAPED', setTimeout);",
+                "console.log('ESCAPED', setInterval);"):
+        trace = run_trace(src, "javascript", wall_seconds=5)
+        assert "ESCAPED" not in _stdout(trace)
+        assert trace.result.status == "error"
+    _assert_responsive("javascript")
+
+
+def test_javascript_microtask_loop_cannot_crash_the_driver():
+    # A self-rescheduling Promise loop queues microtasks that run after
+    # the synchronous trace finishes. They must not crash or hang the
+    # driver into a SandboxError; the finished trace still returns.
+    src = "function f() { Promise.resolve().then(f); } f(); console.log('started');"
+    trace = run_trace(src, "javascript", wall_seconds=5)
+    assert trace.result.status in ("ok", "error", "truncated")
+    assert "started" in _stdout(trace)
+    _assert_responsive("javascript")

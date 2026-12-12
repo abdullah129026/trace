@@ -32,6 +32,9 @@ _BLOCKED_EVENT_PREFIXES = (
     "multiprocessing.",
     "webbrowser.",
     "ctypes.",
+    # Thread creation: threading itself is reachable by subclass crawl
+    # (it is already loaded), so block the start, not just the import.
+    "_thread.",
 )
 
 _hook_armed = False

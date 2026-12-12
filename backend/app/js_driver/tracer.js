@@ -11,6 +11,7 @@
  * hang.
  */
 
+const fs = require("fs");
 const vm = require("vm");
 const acorn = require("acorn");
 
@@ -544,7 +545,13 @@ async function main() {
   const req = await readRequest();
   if (!req.room_id) req.room_id = "LOCAL";
   const trace = traceRequest(req);
-  process.stdout.write(JSON.stringify(trace) + "\n");
+  // Write synchronously and exit: user code may have queued Promise
+  // microtasks (a self-rescheduling .then loop) that would otherwise
+  // run after the trace is emitted and crash or hang the driver,
+  // turning a finished trace into a SandboxError. Async callbacks are
+  // not traced in v1, so nothing legitimate is lost by exiting here.
+  fs.writeSync(1, JSON.stringify(trace) + "\n");
+  process.exit(0);
 }
 
 main().catch((e) => {
