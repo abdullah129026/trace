@@ -91,6 +91,9 @@ def snapshot_value(
 class TraceStep(BaseModel):
     i: int
     line: int
+    # True when this step sits on a user-marked breakpoint line
+    # (v2 item 8). Playback jumps marker to marker on these steps.
+    marker: bool = False
     event: Literal["line", "call", "return", "exception"] = "line"
     stack: list[str] = []
     locals: dict[str, Any] = {}
@@ -109,6 +112,9 @@ class Trace(BaseModel):
     language: str
     room_id: str
     source_lines: list[str]
+    # Breakpoint marker lines the user set before the run (1-based,
+    # sorted, deduped). Empty for runs without markers.
+    markers: list[int] = []
     steps: list[TraceStep]
     result: TraceResult
 

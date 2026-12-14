@@ -104,3 +104,42 @@ def test_api_responses_carry_nosniff_header():
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_execute_tags_breakpoint_marker_steps():
+    # v2 item 8: markers set before the run survive it, steps on a
+    # marked line are tagged, and marker jumps land on those steps.
+    src = "total = 0\nfor i in range(3):\n    total += i\nprint(total)\n"
+    resp = client.post(
+        "/execute",
+        json={"source": src, "language": "python", "room_id": GOOD_ROOM,
+              "markers": [3, 3, 1]},
+    )
+    assert resp.status_code == 200
+    trace = resp.json()["trace"]
+    assert trace["markers"] == [1, 3]
+    tagged = [s for s in trace["steps"] if s["marker"]]
+    assert tagged and all(s["line"] in (1, 3) for s in tagged)
+    assert sum(1 for s in tagged if s["line"] == 3) >= 3
+    # Stored trace carries the same tags for playback links.
+    fetched = client.get(f"/traces/{resp.json()['trace_id']}").json()
+    assert fetched["markers"] == [1, 3]
+    assert [s["i"] for s in fetched["steps"] if s["marker"]] == [
+        s["i"] for s in tagged
+    ]
+
+
+def test_execute_without_markers_defaults_empty():
+    trace = execute().json()["trace"]
+    assert trace["markers"] == []
+    assert not any(s["marker"] for s in trace["steps"])
+
+
+def test_execute_rejects_marker_outside_source():
+    resp = client.post(
+        "/execute",
+        json={"source": PYTHON_SRC, "language": "python",
+              "room_id": GOOD_ROOM, "markers": [99]},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "validation_error"

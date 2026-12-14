@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pycrdt.websocket import ASGIServer, WebsocketServer
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, copilot, rate_limit, room_events, rooms, store
@@ -126,6 +126,9 @@ class ExecuteRequest(BaseModel):
     source: str
     language: str
     room_id: str
+    # Breakpoint marker lines (1-based) set before the run; the
+    # recorded trace tags the steps on those lines (v2 item 8).
+    markers: list[int] = []
 
     @field_validator("source")
     @classmethod
@@ -147,6 +150,19 @@ class ExecuteRequest(BaseModel):
     @classmethod
     def room_id_well_formed(cls, value: str) -> str:
         return _validate_room_code(value, "room_id")
+
+    @model_validator(mode="after")
+    def markers_within_source(self) -> "ExecuteRequest":
+        if len(self.markers) > 100:
+            raise ValueError("at most 100 breakpoint markers")
+        line_count = len(self.source.splitlines())
+        for line in self.markers:
+            if line < 1 or line > line_count:
+                raise ValueError(
+                    f"marker line {line} is outside the source (1-{line_count})"
+                )
+        self.markers = sorted(set(self.markers))
+        return self
 
 
 class CopilotRequest(BaseModel):
@@ -311,6 +327,12 @@ async def execute(body: ExecuteRequest, request: Request) -> dict:
         # client, detail in the server log (which never carries user code).
         log.warning("sandbox failure language=%s room=%s detail=%s", body.language, body.room_id, exc)
         return error_response(500, "sandbox_failure", "execution failed inside the sandbox; try again")
+    # Tag marker steps before storing, so the playback payload and
+    # the room broadcast carry the same tagged trace.
+    trace.markers = body.markers
+    marked = set(body.markers)
+    for step in trace.steps:
+        step.marker = step.line in marked
     trace_id = store.save_trace(trace)
     # Structured log, counts only: user code contents are never logged.
     log.info(
