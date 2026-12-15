@@ -53,7 +53,9 @@ trade-offs, named so nobody is surprised by them later.
   Redis hook from the prompt.
 - Room codes are 6 chars from a 32-char alphabet: guessable with
   sustained probing, but rooms hold no private data and the code is the
-  only sharing mechanism in v1. Rate limits blunt bulk probing.
+  only sharing mechanism in v1. Failed lookups are throttled per IP
+  (60/min, misses only) on every admission path: GET /rooms/{code},
+  the events socket, and the Yjs relay.
 - CI actions are pinned to major versions (`@v4`/`@v5`), not full SHAs.
   Workflow permissions are minimal (`contents: read`).
 - Render free tier sleeps after inactivity; the landing page already

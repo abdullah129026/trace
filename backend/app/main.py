@@ -96,6 +96,10 @@ async def yjs_relay_app(scope, receive, send):
         await send({"type": "websocket.close", "code": 4400})
         return
     if rooms.get(code) is None:
+        client = scope.get("client") or ("unknown", 0)
+        if not rate_limit.check_room_probe_rate_limit(client[0]):
+            await send({"type": "websocket.close", "code": 4429})
+            return
         await send({"type": "websocket.close", "code": 4404})
         return
     await _yjs_asgi(dict(scope, path=code), receive, send)
@@ -258,13 +262,18 @@ def create_room(request: Request) -> dict:
 
 
 @app.get("/rooms/{code}")
-def get_room(code: str) -> dict:
+def get_room(code: str, request: Request) -> dict:
     try:
         _validate_room_code(code, "code")
     except ValueError as exc:
         return error_response(400, "validation_error", f"invalid request: {exc}")
     room = rooms.get(code)
     if room is None:
+        client_ip = request.client.host if request.client else "unknown"
+        if not rate_limit.check_room_probe_rate_limit(client_ip):
+            return error_response(
+                429, "rate_limited",
+                "too many failed room lookups; slow down and try again")
         return error_response(404, "not_found", f"no room with code {code!r}")
     return {
         "code": room.code,
@@ -275,7 +284,14 @@ def get_room(code: str) -> dict:
 
 @app.websocket("/rooms/{code}/events")
 async def room_events_socket(websocket: WebSocket, code: str):
-    if not ROOM_CODE_RE.match(code) or rooms.get(code) is None:
+    if not ROOM_CODE_RE.match(code):
+        await websocket.close(code=4404)
+        return
+    if rooms.get(code) is None:
+        client_ip = websocket.client.host if websocket.client else "unknown"
+        if not rate_limit.check_room_probe_rate_limit(client_ip):
+            await websocket.close(code=4429)
+            return
         await websocket.close(code=4404)
         return
     await websocket.accept()

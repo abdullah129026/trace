@@ -174,3 +174,42 @@ def test_yjs_relay_rejects_unknown_room():
         with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect("/yjs/ZZZZZZ"):
                 pass
+
+
+def _fill_probe_bucket():
+    from app.config import RATE_LIMIT_ROOM_PROBE_PER_MINUTE
+
+    rate_limit._room_probe_hits["testclient"] = deque(
+        [time.monotonic()] * RATE_LIMIT_ROOM_PROBE_PER_MINUTE
+    )
+
+
+def test_room_probe_throttle_blocks_bulk_guessing():
+    """The code is the only room credential: after the miss budget,
+    unknown codes answer 429 instead of confirming they do not exist,
+    while a real room still opens (hits never count)."""
+    with TestClient(app) as client:
+        code = make_room(client)
+        _fill_probe_bucket()
+        resp = client.get("/rooms/ZZZZZZ")
+        assert resp.status_code == 429
+        assert resp.json()["error"]["code"] == "rate_limited"
+        assert client.get(f"/rooms/{code}").status_code == 200
+
+
+def test_room_probe_throttle_covers_event_socket():
+    with TestClient(app) as client:
+        _fill_probe_bucket()
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect("/rooms/ZZZZZZ/events"):
+                pass
+        assert exc.value.code == 4429
+
+
+def test_room_probe_throttle_covers_yjs_relay():
+    with TestClient(app) as client:
+        _fill_probe_bucket()
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect("/yjs/ZZZZZZ"):
+                pass
+        assert exc.value.code == 4429

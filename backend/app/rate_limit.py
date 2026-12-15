@@ -13,6 +13,7 @@ from . import config
 _hits: dict[str, deque[float]] = {}
 _room_hits: dict[str, deque[float]] = {}
 _copilot_hits: dict[str, deque[float]] = {}
+_room_probe_hits: dict[str, deque[float]] = {}
 
 
 def _check(ip: str, limit: int, buckets: dict[str, deque[float]]) -> bool:
@@ -43,8 +44,16 @@ def check_copilot_rate_limit(ip: str) -> bool:
     return _check(ip, config.RATE_LIMIT_COPILOT_PER_MINUTE, _copilot_hits)
 
 
+def check_room_probe_rate_limit(ip: str) -> bool:
+    """Record a failed room-code lookup for ip. Returns True when the
+    miss may be answered normally; False means answer 429 / close
+    instead of confirming the code does not exist."""
+    return _check(ip, config.RATE_LIMIT_ROOM_PROBE_PER_MINUTE, _room_probe_hits)
+
+
 def reset_rate_limiter() -> None:
     """Test helper: clear all buckets."""
     _hits.clear()
     _room_hits.clear()
     _copilot_hits.clear()
+    _room_probe_hits.clear()

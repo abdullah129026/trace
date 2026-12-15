@@ -112,6 +112,13 @@ RATE_LIMIT_ROOM_CREATE_PER_MINUTE = 30
 # execution bucket.
 RATE_LIMIT_COPILOT_PER_MINUTE = 20
 
+# Failed room-code lookups per IP per sliding window. The 6-char code
+# is the only room credential, so misses are throttled on every
+# admission path (GET /rooms/{code}, the events socket, the Yjs
+# relay); hits never count. Generous on purpose: client IPs may be a
+# shared proxy address, and a typo or two must never lock anyone out.
+RATE_LIMIT_ROOM_PROBE_PER_MINUTE = 60
+
 # AI co-pilot: model answer budget (seconds) and question size cap. Past
 # the timeout the API answers with a graceful timeout error, not a hang.
 COPILOT_TIMEOUT_SECONDS = 5
