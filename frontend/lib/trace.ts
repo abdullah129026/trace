@@ -10,6 +10,8 @@ export interface TraceStep {
   stack: string[];
   locals: Record<string, unknown>;
   stdout_so_far: string;
+  /** True when this step's line carried a breakpoint marker (item 8). */
+  marker?: boolean;
 }
 
 export interface FullTrace {
@@ -17,6 +19,8 @@ export interface FullTrace {
   language: string;
   room_id: string;
   source_lines: string[];
+  /** 1-based lines the runner marked before the run (item 8). */
+  markers?: number[];
   steps: TraceStep[];
   result: {
     status: "ok" | "error" | "truncated";
@@ -92,4 +96,35 @@ export const BASE_STEP_MS = 700;
 
 export function stepIntervalMs(speed: number): number {
   return Math.max(Math.round(BASE_STEP_MS / speed), 50);
+}
+
+/** Toggle one 1-based marker line; result stays sorted, capped at the
+ *  backend's 100-marker limit. */
+export function toggleMarker(markers: number[], line: number): number[] {
+  if (markers.includes(line)) return markers.filter((m) => m !== line);
+  if (markers.length >= 100) return markers;
+  return [...markers, line].sort((a, b) => a - b);
+}
+
+/** Step indexes tagged as marker hits, in trace order. */
+export function markerSteps(steps: TraceStep[]): number[] {
+  const out: number[] = [];
+  steps.forEach((s, i) => {
+    if (s.marker) out.push(i);
+  });
+  return out;
+}
+
+/** Next (dir=1) or previous (dir=-1) marker step strictly past the
+ *  current step, or null when there is none that way. No wrap: the
+ *  ends of the trace are real ends. */
+export function jumpToMarker(
+  steps: TraceStep[],
+  current: number,
+  dir: 1 | -1,
+): number | null {
+  const hits = markerSteps(steps);
+  if (dir === 1) return hits.find((i) => i > current) ?? null;
+  const before = hits.filter((i) => i < current);
+  return before.length > 0 ? before[before.length - 1] : null;
 }

@@ -28,6 +28,8 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
     language,
     setLanguage,
     roomMissing,
+    markers,
+    onToggleMarker,
     run,
     runState,
     runError,
@@ -155,14 +157,23 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                 />
               ))}
             </div>
-            <span className="text-xs text-ink-faint">shared with the room</span>
+            <span className="text-xs text-ink-faint">
+              shared with the room · click the gutter to mark a line
+              {markers.length > 0 ? ` (${markers.length} marked)` : ""}
+            </span>
           </div>
           {!awareness ? (
             <div className="flex h-[420px] items-center justify-center text-sm text-ink-faint">
               Joining the room…
             </div>
           ) : (
-            <CollabEditor doc={doc} awareness={awareness} language={language} />
+            <CollabEditor
+              doc={doc}
+              awareness={awareness}
+              language={language}
+              markers={markers}
+              onToggleMarker={onToggleMarker}
+            />
           )}
         </section>
 

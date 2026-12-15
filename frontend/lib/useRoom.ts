@@ -14,6 +14,7 @@ import {
   getDisplayName,
   wsBase,
 } from "./room";
+import { toggleMarker } from "./trace";
 import type { FullTrace } from "./trace";
 
 export interface Member {
@@ -56,6 +57,12 @@ export function useRoom(code: string) {
   const [language, setLanguageState] = useState<Language>("python");
   const [roomMissing, setRoomMissing] = useState(false);
 
+  // Breakpoint markers (item 8) are per-user: they ride along on this
+  // client's runs, they are not shared through the room doc.
+  const [markers, setMarkers] = useState<number[]>([]);
+  const onToggleMarker = useCallback((line: number) => {
+    setMarkers((prev) => toggleMarker(prev, line));
+  }, []);
   const [runState, setRunState] = useState<"idle" | "running">("idle");
   const [runError, setRunError] = useState<string | null>(null);
   const [trace, setTrace] = useState<FullTrace | null>(null);
@@ -181,7 +188,15 @@ export function useRoom(code: string) {
       const { res, body } = await fetchJson(`${API_BASE}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source, language, room_id: code }),
+        // Markers past the (possibly shrunk) source would 422 the run.
+        body: JSON.stringify({
+          source,
+          language,
+          room_id: code,
+          markers: markers.filter(
+            (line) => line <= source.split("\n").length,
+          ),
+        }),
       });
       if (!res.ok) {
         setRunError(body?.error?.message ?? "The run failed. Try again.");
@@ -200,7 +215,7 @@ export function useRoom(code: string) {
     } finally {
       setRunState("idle");
     }
-  }, [code, doc, language]);
+  }, [code, doc, language, markers]);
 
   const connected = yConnected && eventsConnected;
 
@@ -215,6 +230,8 @@ export function useRoom(code: string) {
     language,
     setLanguage,
     roomMissing,
+    markers,
+    onToggleMarker,
     run,
     runState,
     runError,

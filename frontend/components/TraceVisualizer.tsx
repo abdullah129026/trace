@@ -11,6 +11,8 @@ import {
   clampStep,
   formatSnapshot,
   graphPoints,
+  jumpToMarker,
+  markerSteps,
   stepIntervalMs,
 } from "../lib/trace";
 
@@ -78,6 +80,24 @@ export function TraceVisualizer({
         keywords: ["end"],
         run: () => go(steps.length),
       },
+      ...(markerSteps(steps).length > 0
+        ? ([
+            {
+              id: "prev-marker",
+              label: "Jump to previous marker",
+              group: "Playback",
+              keywords: ["marker", "breakpoint", "previous"],
+              run: () => goToMarker(-1),
+            },
+            {
+              id: "next-marker",
+              label: "Jump to next marker",
+              group: "Playback",
+              keywords: ["marker", "breakpoint", "next"],
+              run: () => goToMarker(1),
+            },
+          ] as PaletteCommand[])
+        : []),
       ...SPEEDS.map(
         (s): PaletteCommand => ({
           id: `speed-${s}`,
@@ -131,6 +151,15 @@ export function TraceVisualizer({
     setPlaying(false);
     setStep((s) => clampStep(s + delta, steps.length));
   };
+
+  const goToMarker = (dir: 1 | -1) => {
+    const target = jumpToMarker(steps, step, dir);
+    if (target !== null) {
+      setPlaying(false);
+      setStep(target);
+    }
+  };
+  const hasMarkers = markerSteps(steps).length > 0;
 
   // A new trace resets the playhead to the first step.
   useEffect(() => {
@@ -273,6 +302,16 @@ export function TraceVisualizer({
                       isCurrent ? "bg-accent-soft font-medium text-ink" : "text-ink-soft"
                     }`}
                   >
+                    <span
+                      className="w-4 shrink-0 text-center text-[10px] text-accent"
+                      title={
+                        (trace.markers ?? []).includes(lineNo)
+                          ? "Breakpoint marker"
+                          : undefined
+                      }
+                    >
+                      {(trace.markers ?? []).includes(lineNo) ? "●" : ""}
+                    </span>
                     <span className="w-8 shrink-0 text-right text-ink-faint">
                       {lineNo}
                     </span>
@@ -370,6 +409,22 @@ export function TraceVisualizer({
             onClick={() => go(1)}
             isDisabled={step >= steps.length - 1}
           />
+          {hasMarkers && (
+            <>
+              <Button
+                label="Prev marker"
+                variant="secondary"
+                onClick={() => goToMarker(-1)}
+                isDisabled={jumpToMarker(steps, step, -1) === null}
+              />
+              <Button
+                label="Next marker"
+                variant="secondary"
+                onClick={() => goToMarker(1)}
+                isDisabled={jumpToMarker(steps, step, 1) === null}
+              />
+            </>
+          )}
           <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
             {SPEEDS.map((s) => (
               <Button
@@ -383,6 +438,7 @@ export function TraceVisualizer({
           </div>
           <p className="ml-auto font-mono text-xs text-ink-soft">
             Step {step + 1} of {steps.length} · line {current?.line}
+            {current?.marker ? " · marker" : ""}
           </p>
         </div>
         <input
