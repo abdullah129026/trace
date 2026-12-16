@@ -8,6 +8,7 @@ carries member join/leave and finished-trace broadcasts.
 import asyncio
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -18,7 +19,7 @@ from pycrdt.websocket import ASGIServer, WebsocketServer
 from pydantic import BaseModel, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, copilot, rate_limit, room_events, rooms, store
+from . import __version__, copilot, observability, rate_limit, room_events, rooms, store
 from .config import MAX_QUESTION_CHARS, MAX_SOURCE_BYTES, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, SUPPORTED_LANGUAGES
 from .executor import ExecutionBusy, execution_queue
 from .sandbox import SandboxError, run_trace
@@ -251,13 +252,21 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/status/observability")
+def observability_status() -> dict:
+    # Internal status (v2 item 9): aggregate counts since boot only.
+    # No room codes, trace ids, code or values ever reach this payload,
+    # which is what makes it safe on an API with no accounts.
+    return observability.snapshot()
+
+
 @app.post("/rooms")
 def create_room(request: Request) -> dict:
     client_ip = request.client.host if request.client else "unknown"
     if not rate_limit.check_room_create_rate_limit(client_ip):
         return error_response(429, "rate_limited", "too many room creations; slow down and try again")
     room = rooms.create()
-    log.info("room created code=%s", room.code)
+    observability.record_room_event("created")
     return {"code": room.code}
 
 
@@ -300,6 +309,7 @@ async def room_events_socket(websocket: WebSocket, code: str):
     # a client that assumes hello-first misreads the member count.
     async with _join_lock:
         members = room_events.subscribe(code, websocket)
+        observability.record_room_event("join", members=members)
         await websocket.send_json(
             {
                 "type": "hello",
@@ -318,6 +328,7 @@ async def room_events_socket(websocket: WebSocket, code: str):
     finally:
         async with _join_lock:
             members = room_events.unsubscribe(code, websocket)
+            observability.record_room_event("leave", members=members)
             await room_events.broadcast(code, {"type": "member_left", "members": members}, exclude=websocket)
 
 
@@ -326,22 +337,42 @@ async def execute(body: ExecuteRequest, request: Request) -> dict:
     client_ip = request.client.host if request.client else "unknown"
     if not rate_limit.check_rate_limit(client_ip):
         return error_response(429, "rate_limited", "too many execution requests; slow down and try again")
+    # Timing for observability (v2 item 9): queue wait is submit to
+    # worker pickup, duration is pickup to finish, so the wait never
+    # hides inside the run's own time. The worker fills `timings`
+    # before its future completes, including on the failure path.
+    timings: dict[str, float] = {}
+    submitted_at = time.monotonic()
+
+    def _timed_run():
+        started_at = time.monotonic()
+        timings["queue_wait_ms"] = (started_at - submitted_at) * 1000
+        try:
+            return run_trace(body.source, body.language, body.room_id)
+        finally:
+            timings["duration_ms"] = (time.monotonic() - started_at) * 1000
+
     try:
         # The queue is bounded: a burst past pool + queue gets a busy
         # error at once instead of spawning another subprocess.
-        future = execution_queue.submit(
-            run_trace, body.source, body.language, body.room_id
-        )
+        future = execution_queue.submit(_timed_run)
     except ExecutionBusy:
+        observability.record_run(language=body.language, status="busy")
         return error_response(
             503, "execution_busy", "execution queue is full; try again in a moment"
         )
     try:
         trace = await asyncio.wrap_future(future)
-    except SandboxError as exc:
+    except SandboxError:
         # Infrastructure failure, not user code: generic message to the
-        # client, detail in the server log (which never carries user code).
-        log.warning("sandbox failure language=%s room=%s detail=%s", body.language, body.room_id, exc)
+        # client. The exception text is not logged: a driver validation
+        # error can quote trace values, and user data never enters logs.
+        observability.record_run(
+            language=body.language,
+            status="sandbox_failure",
+            queue_wait_ms=timings.get("queue_wait_ms"),
+            duration_ms=timings.get("duration_ms"),
+        )
         return error_response(500, "sandbox_failure", "execution failed inside the sandbox; try again")
     # Tag marker steps before storing, so the playback payload and
     # the room broadcast carry the same tagged trace.
@@ -350,13 +381,16 @@ async def execute(body: ExecuteRequest, request: Request) -> dict:
     for step in trace.steps:
         step.marker = step.line in marked
     trace_id = store.save_trace(trace)
-    # Structured log, counts only: user code contents are never logged.
-    log.info(
-        "executed language=%s room=%s status=%s steps=%d",
-        trace.language,
-        trace.room_id,
-        trace.result.status,
-        trace.result.steps_captured,
+    # One structured record per run, counts and enums only: user code
+    # and variable values are never logged (v2 item 9).
+    observability.record_run(
+        language=trace.language,
+        status=trace.result.status,
+        steps_captured=trace.result.steps_captured,
+        truncated=trace.result.truncated,
+        queue_wait_ms=timings.get("queue_wait_ms"),
+        duration_ms=timings.get("duration_ms"),
+        kill_reason=observability.classify_kill_reason(trace.result.error),
     )
     room = rooms.get(body.room_id)
     if room is not None:
