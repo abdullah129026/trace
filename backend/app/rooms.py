@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
+from . import observability
 from .config import ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_STORE_CAP
 
 
@@ -38,6 +39,7 @@ class InMemoryRoomStore:
         self._rooms: dict[str, Room] = {}
 
     def create(self) -> Room:
+        evicted = 0
         with self._lock:
             for _ in range(10):
                 code = "".join(secrets.choice(ROOM_CODE_ALPHABET) for _ in range(ROOM_CODE_LENGTH))
@@ -50,7 +52,13 @@ class InMemoryRoomStore:
             while len(self._rooms) > ROOM_STORE_CAP:
                 oldest = min(self._rooms.values(), key=lambda r: r.created_at)
                 del self._rooms[oldest.code]
-            return room
+                evicted += 1
+        # Counted outside the lock, aggregates only: an eviction is a
+        # room lifecycle event, but its code is a credential and is
+        # never logged (see observability.py).
+        for _ in range(evicted):
+            observability.record_room_event("evicted")
+        return room
 
     def get(self, code: str) -> Room | None:
         with self._lock:

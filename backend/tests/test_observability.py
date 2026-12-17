@@ -189,7 +189,7 @@ def test_room_lifecycle_counters(caplog):
             assert ws.receive_json()["type"] == "hello"
 
     snap = status()
-    assert snap["rooms"] == {"created": 1, "joins": 1, "leaves": 1}
+    assert snap["rooms"] == {"created": 1, "joins": 1, "leaves": 1, "evicted": 0}
     # The room code is the room's only credential; it is never logged.
     assert code not in caplog.text
     events = [
@@ -203,5 +203,24 @@ def test_room_lifecycle_counters(caplog):
 def test_status_starts_at_zero_and_carries_no_user_data():
     snap = status()
     assert snap["runs"]["total"] == 0
-    assert snap["rooms"] == {"created": 0, "joins": 0, "leaves": 0}
+    assert snap["rooms"] == {"created": 0, "joins": 0, "leaves": 0, "evicted": 0}
     assert snap["steps_captured"] == 0
+
+
+def test_room_evictions_are_counted_without_logging_codes(caplog, monkeypatch):
+    monkeypatch.setattr(rooms, "ROOM_STORE_CAP", 2)
+    with caplog.at_level(logging.INFO, logger="trace.observability"):
+        codes = [rooms.create().code for _ in range(4)]
+    snap = status()
+    assert snap["rooms"]["evicted"] == 2
+    assert rooms.get(codes[0]) is None and rooms.get(codes[1]) is None
+    assert rooms.get(codes[3]) is not None
+    evicted = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "trace.observability"
+        and json.loads(record.getMessage())["event"] == "room_evicted"
+    ]
+    assert len(evicted) == 2
+    for code in codes:
+        assert code not in caplog.text

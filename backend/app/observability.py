@@ -38,7 +38,7 @@ def _fresh() -> dict:
         # (busy rejections have neither a queue wait nor a duration).
         "queue_wait_ms": {"count": 0, "total": 0.0, "max": 0.0},
         "duration_ms": {"count": 0, "total": 0.0, "max": 0.0},
-        "rooms": {"created": 0, "joins": 0, "leaves": 0},
+        "rooms": {"created": 0, "joins": 0, "leaves": 0, "evicted": 0},
     }
 
 
@@ -115,11 +115,12 @@ def record_run(
 
 
 def record_room_event(event: str, members: int | None = None) -> None:
-    """Count one room lifecycle event (created / join / leave) and log it.
+    """Count one room lifecycle event (created/join/leave/evicted).
 
     No room code: the code is the room's only credential.
     """
-    key = {"created": "created", "join": "joins", "leave": "leaves"}.get(event)
+    key = {"created": "created", "join": "joins", "leave": "leaves",
+           "evicted": "evicted"}.get(event)
     if key is None:
         raise ValueError(f"unknown room event: {event!r}")
     with _lock:
