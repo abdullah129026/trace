@@ -110,7 +110,7 @@ def test_trace_carries_room_id_and_version():
     trace = trace_js("let x = 1;\n", room_id="ROOM42")
     assert trace.room_id == "ROOM42"
     assert trace.language == "javascript"
-    assert trace.version == 1
+    assert trace.version == 2
 
 
 def test_execute_api_serves_javascript():
@@ -120,3 +120,33 @@ def test_execute_api_serves_javascript():
     assert trace["language"] == "javascript"
     assert trace["result"]["status"] == "ok"
     assert trace["steps"][-1]["locals"]["x"] == 42
+
+
+def test_object_created_with_arguments_shows_them_in_snapshot():
+    src = (
+        "class Point {\n"
+        "  constructor(x, y) { this.x = x; this.y = y; }\n"
+        "}\n"
+        "const p = new Point(3, 4);\n"
+    )
+    trace = trace_js(src)
+    assert trace.result.status == "ok"
+    snap = trace.steps[-1].locals["p"]
+    assert snap["type"] == "Point"
+    assert snap["preview"] == {"x": 3, "y": 4}
+    assert snap["__trace_truncated__"] is False
+
+
+def test_object_oversized_argument_carries_truncation_marker():
+    src = (
+        "class Note {\n"
+        "  constructor(text) { this.text = text; }\n"
+        "}\n"
+        "const n = new Note('x'.repeat(5000));\n"
+    )
+    trace = trace_js(src)
+    assert trace.result.status == "ok"
+    snap = trace.steps[-1].locals["n"]
+    assert snap["type"] == "Note"
+    assert snap["__trace_truncated__"] is True
+    assert snap["preview"]["text"]["__trace_truncated__"] is True

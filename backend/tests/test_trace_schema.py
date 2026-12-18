@@ -26,7 +26,6 @@ def _minimal_step(**overrides):
 
 def _minimal_trace(**overrides):
     base = {
-        "version": 1,
         "language": "python",
         "room_id": "ABC123",
         "source_lines": ["x = 1"],
@@ -38,7 +37,7 @@ def _minimal_trace(**overrides):
 
 
 def test_trace_carries_schema_version():
-    assert _minimal_trace().version == 1
+    assert _minimal_trace().version == 2
 
 
 def test_trace_requires_room_id():
@@ -120,3 +119,98 @@ def test_snapshot_is_json_safe():
 
     snap = snapshot_value({"weird": object(), "big": list(range(50))}, preview_items=5)
     json.dumps(snap)
+
+
+def test_snapshot_instance_shows_constructor_arguments():
+    class Point:
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+
+    snap = snapshot_value(Point(3, 4))
+    assert snap["type"] == "Point"
+    assert snap["preview"] == {"x": 3, "y": 4}
+    assert snap["length"] == 2
+    assert snap["__trace_truncated__"] is False
+    assert "0x" not in str(snap)
+
+
+def test_snapshot_instance_oversized_argument_carries_truncation_marker():
+    class Note:
+        def __init__(self, text):
+            self.text = text
+
+    snap = snapshot_value(Note("x" * 100), max_chars=10)
+    assert snap["__trace_truncated__"] is True
+    assert snap["preview"]["text"]["__trace_truncated__"] is True
+    assert len(snap["preview"]["text"]["value"]) <= 10
+
+
+def test_snapshot_instance_many_attributes_preview_is_capped():
+    class Bag:
+        def __init__(self):
+            for i in range(8):
+                setattr(self, f"a{i}", i)
+
+    snap = snapshot_value(Bag(), preview_items=3)
+    assert snap["length"] == 8
+    assert len(snap["preview"]) == 3
+    assert snap["__trace_truncated__"] is True
+
+
+def test_snapshot_slots_instance_shows_arguments():
+    class Slot:
+        __slots__ = ("x",)
+
+        def __init__(self, x):
+            self.x = x
+
+    snap = snapshot_value(Slot(7))
+    assert snap["type"] == "Slot"
+    assert snap["preview"] == {"x": 7}
+
+
+def test_snapshot_circular_instance_is_marked_not_recursive():
+    class Node:
+        def __init__(self):
+            self.self_ref = self
+
+    snap = snapshot_value(Node())
+    assert snap["preview"]["self_ref"]["__trace_truncated__"] is True
+    assert snap["preview"]["self_ref"]["circular"] is True
+
+
+def test_snapshot_partial_records_bound_call_arguments():
+    import functools
+
+    def greet(name, punct="!"):
+        return name + punct
+
+    snap = snapshot_value(functools.partial(greet, "ada", punct="?"))
+    assert snap["type"] == "partial"
+    assert snap["args"] == ["ada"]
+    assert snap["kwargs"] == {"punct": "?"}
+    assert snap["__trace_truncated__"] is False
+
+
+def test_snapshot_partial_oversized_argument_carries_truncation_marker():
+    import functools
+
+    snap = snapshot_value(functools.partial(len, "x" * 100), max_chars=10)
+    assert snap["__trace_truncated__"] is True
+    assert snap["args"][0]["__trace_truncated__"] is True
+
+
+def test_schema_v2_is_emitted_and_v1_payloads_still_validate():
+    assert _minimal_trace(version=2).version == 2
+    # Stored v1 traces (name-only callable snapshots) must keep loading.
+    assert _minimal_trace(version=1).version == 1
+    with pytest.raises(ValidationError):
+        _minimal_trace(version=3)
+
+
+def test_snapshot_module_is_name_only_without_host_path():
+    import functools
+
+    snap = snapshot_value(functools)
+    assert snap == {"type": "module", "repr": "<module functools>", "__trace_truncated__": False}

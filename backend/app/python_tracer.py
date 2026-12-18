@@ -79,7 +79,7 @@ def _stack_names(frame: FrameType) -> list[str]:
 def trace_python(
     source: str, room_id: str = "LOCAL", max_steps: int = MAX_TRACE_STEPS, restricted: bool = False
 ) -> Trace:
-    """Trace Python source and return a schema-v1 Trace.
+    """Trace Python source and return a schema-v2 Trace.
 
     In-process by design; the caller is responsible for sandboxing.
     With restricted=True the code runs with sandboxed builtins (no open(),
@@ -116,7 +116,16 @@ def trace_python(
                 line=frame.f_lineno,
                 event=event,
                 stack=_stack_names(frame),
-                locals={name: snapshot_value(value, max_chars=MAX_SNAPSHOT_CHARS) for name, value in frame.f_locals.items()},
+                # Dunder locals (__builtins__, __name__, class-body
+                # __module__/__qualname__) are interpreter plumbing: the
+                # panel and co-pilot already hide them, and snapshotting
+                # __builtins__ into every step bloats the trace payload
+                # past the output cap on long runs (item 10).
+                locals={
+                    name: snapshot_value(value, max_chars=MAX_SNAPSHOT_CHARS)
+                    for name, value in frame.f_locals.items()
+                    if not (name.startswith("__") and name.endswith("__"))
+                },
                 stdout_so_far=stdout_buf.getvalue()[-MAX_STDOUT_CHARS:],
             )
         )

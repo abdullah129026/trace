@@ -82,7 +82,7 @@ def test_trace_carries_room_id_and_version():
     trace = trace_python("x = 1\n", room_id="ROOM42")
     assert trace.room_id == "ROOM42"
     assert trace.language == "python"
-    assert trace.version == 1
+    assert trace.version == 2
     assert trace.source_lines == ["x = 1"]
 
 
@@ -94,3 +94,26 @@ def test_thousand_step_run_finishes_quickly():
     assert trace.result.status == "ok"
     assert len(trace.steps) > 800
     assert elapsed < 3.0
+
+
+def test_object_created_with_arguments_shows_them_in_snapshot():
+    src = (
+        "class Point:\n"
+        "    def __init__(self, x, y):\n"
+        "        self.x = x\n"
+        "        self.y = y\n"
+        "p = Point(3, 4)\n"
+    )
+    trace = trace_python(src, room_id="T1")
+    assert trace.result.status == "ok"
+    snap = trace.steps[-1].locals["p"]
+    assert snap["type"] == "Point"
+    assert snap["preview"] == {"x": 3, "y": 4}
+
+
+def test_dunder_plumbing_locals_are_not_snapshotted():
+    trace = trace_python("x = 1\n", room_id="T1")
+    for step in trace.steps:
+        assert "__builtins__" not in step.locals
+        assert "__name__" not in step.locals
+    assert trace.steps[-1].locals["x"] == 1

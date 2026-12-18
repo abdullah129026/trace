@@ -48,18 +48,43 @@ export function formatSnapshot(value: unknown): string {
   }
   if (typeof value === "object") {
     const obj = value as Record<string, unknown>;
+    if (typeof obj["repr"] === "string" && ("args" in obj || "kwargs" in obj)) {
+      // functools.partial snapshot (schema v2): bound call arguments.
+      const args = Array.isArray(obj["args"]) ? obj["args"].map(formatSnapshot) : [];
+      const kwargs =
+        obj["kwargs"] && typeof obj["kwargs"] === "object"
+          ? Object.entries(obj["kwargs"] as Record<string, unknown>).map(
+              ([k, v]) => `${k}=${formatSnapshot(v)}`,
+            )
+          : [];
+      const cut = obj["__trace_truncated__"] === true ? " truncated" : "";
+      return `${obj["repr"]}(${[...args, ...kwargs].join(", ")})${cut}`;
+    }
     if (obj["__trace_truncated__"] === true) {
       const typeName = typeof obj["type"] === "string" ? obj["type"] : "value";
+      if (obj["preview"] !== undefined) {
+        // Container/instance summary cut by the caps: the preview that
+        // was kept stays visible, the marker says it is partial.
+        const len = "length" in obj ? ` len=${obj["length"]}` : "";
+        return `<${typeName}${len} ${formatSnapshot(obj["preview"])} truncated>`;
+      }
       const preview = obj["value"];
-      const shown = preview === undefined ? "" : `: ${formatSnapshot(preview)}`;
+      // The snapshot keeps up to the tracer's char cap; the panel shows
+      // a readable head of it, the marker carries the honesty.
+      const head =
+        typeof preview === "string" && preview.length > 120
+          ? `${preview.slice(0, 120)}…`
+          : preview;
+      const shown = preview === undefined ? "" : `: ${formatSnapshot(head)}`;
       return `<${typeName} truncated${shown}>`;
     }
     if (typeof obj["type"] === "string" && "length" in obj) {
-      // Container summary from the tracer: type, length, shallow preview.
+      // Container/instance summary: type, length, shallow preview.
       const preview = obj["preview"];
       const shown = preview === undefined ? "" : ` ${formatSnapshot(preview)}`;
       return `<${obj["type"]} len=${obj["length"]}${shown}>`;
     }
+    if (typeof obj["repr"] === "string") return obj["repr"];
     const entries = Object.entries(obj).map(
       ([k, v]) => `${k}: ${formatSnapshot(v)}`,
     );

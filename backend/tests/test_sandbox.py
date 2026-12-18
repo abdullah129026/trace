@@ -128,8 +128,10 @@ def test_trace_bytes_cap_reports_oversize_output_as_error(monkeypatch):
     megabytes that the parent would then parse, store, and serve.
     Past the cap the run is an error trace, and the bytes are never
     parsed into a Trace. The cap is patched small here so the test
-    proves the mechanism without emitting 50 MB."""
-    monkeypatch.setattr("app.sandbox.MAX_TRACE_BYTES", 1000)
+    proves the mechanism without emitting 50 MB. (100 bytes: since
+    item 10 dropped dunder plumbing locals, this two-line trace is
+    ~500 bytes, so the old 1000-byte patch no longer trips.)"""
+    monkeypatch.setattr("app.sandbox.MAX_TRACE_BYTES", 100)
     trace = run_trace("x = 1\ny = x + 2\n", "python", room_id="LOCAL")
     assert trace.result.status == "error"
     assert "exceeded" in trace.result.error

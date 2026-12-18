@@ -324,7 +324,7 @@ function instrument(program, analysis) {
 
 function makeTrace(req, steps, result) {
   return {
-    version: 1,
+    version: 2,
     language: "javascript",
     room_id: req.room_id,
     source_lines: req.source.split(/\r?\n/),
@@ -393,6 +393,7 @@ function traceRequest(req) {
       const _isFinite = Number.isFinite;
       const _stringify = JSON.stringify;
       const _slice = Array.prototype.slice;
+      const _getProto = Object.getPrototypeOf;
       const snapshotValue = (value, caps, depth, seen) => {
         if (value === null || value === undefined) return value;
         if (typeof value === "boolean") return value;
@@ -410,8 +411,20 @@ function traceRequest(req) {
         if (typeof value !== "object") {
           return { type: typeof value, repr: String(value), [TRUNCATED_KEY]: false };
         }
-        if (seen.has(value)) return { type: "object", [TRUNCATED_KEY]: true, circular: true };
-        if (depth >= 3) return { type: _isArray(value) ? "array" : "object", [TRUNCATED_KEY]: true };
+        // Instances name their constructor (new Point(3, 4) snapshots
+        // as type "Point" with the stored fields in preview, mirroring
+        // the Python tracer); plain objects stay "object". Bound
+        // arguments of a .bind() result are not introspectable in JS,
+        // so functions keep the name-only snapshot above.
+        const proto = _isArray(value) ? null : _getProto(value);
+        const ctor = proto && proto.constructor;
+        const typeName = _isArray(value)
+          ? "array"
+          : ctor && typeof ctor.name === "string" && ctor.name && ctor.name !== "Object"
+            ? ctor.name.slice(0, caps.snapshotChars)
+            : "object";
+        if (seen.has(value)) return { type: typeName, [TRUNCATED_KEY]: true, circular: true };
+        if (depth >= 3) return { type: typeName, [TRUNCATED_KEY]: true };
         seen.add(value);
         const child = (v) => snapshotValue(v, caps, depth + 1, seen);
         const cut = (v) => v !== null && typeof v === "object" && v[TRUNCATED_KEY] === true;
@@ -428,7 +441,7 @@ function traceRequest(req) {
         const preview = {};
         for (const k of keys.slice(0, caps.previewItems)) preview[k] = child(value[k]);
         return {
-          type: "object",
+          type: typeName,
           length: keys.length,
           preview,
           [TRUNCATED_KEY]: keys.length > caps.previewItems || _values(preview).some(cut),
