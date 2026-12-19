@@ -26,6 +26,36 @@ export interface Member {
 
 type Awareness = WebsocketProvider["awareness"];
 
+const HEX_COLOR_RE = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+const FALLBACK_COLOR = "#64748b";
+const MAX_NAME_LENGTH = 40;
+
+/** Remote awareness is attacker-controlled: any room member can set
+ * their user state with a custom Yjs client, and y-codemirror
+ * interpolates color/colorLight straight into style attributes.
+ * Only plain hex colors may reach the editor or the member list. */
+export function safeColor(value: unknown, fallback = FALLBACK_COLOR): string {
+  return typeof value === "string" && HEX_COLOR_RE.test(value)
+    ? value
+    : fallback;
+}
+
+function sanitizeRemoteAwareness(aw: Awareness): void {
+  aw.getStates().forEach((state, clientId) => {
+    if (clientId === aw.clientID) return;
+    const user = (state as {
+      user?: { name?: unknown; color?: unknown; colorLight?: unknown };
+    } | undefined)?.user;
+    if (!user) return;
+    // Mutating the local copy of a remote state does not rebroadcast.
+    user.color = safeColor(user.color);
+    user.colorLight = safeColor(user.colorLight, `${user.color}44`);
+    if (typeof user.name === "string") {
+      user.name = user.name.slice(0, MAX_NAME_LENGTH);
+    }
+  });
+}
+
 function collectMembers(aw: Awareness): Member[] {
   const out: Member[] = [];
   aw.getStates().forEach((state, clientId) => {
@@ -33,8 +63,8 @@ function collectMembers(aw: Awareness): Member[] {
     if (!user) return;
     out.push({
       clientId,
-      name: user.name ?? "Anonymous",
-      color: user.color ?? "#64748b",
+      name: (user.name ?? "Anonymous").slice(0, MAX_NAME_LENGTH),
+      color: safeColor(user.color),
       self: clientId === aw.clientID,
     });
   });
@@ -94,6 +124,11 @@ export function useRoom(code: string) {
       color,
       colorLight: `${color}44`,
     });
+    // Registered before setAwareness mounts the editor, so this runs
+    // ahead of the y-codemirror plugin's own awareness handler.
+    const onSanitize = () => sanitizeRemoteAwareness(provider.awareness);
+    provider.awareness.on("change", onSanitize);
+    sanitizeRemoteAwareness(provider.awareness);
     setAwareness(provider.awareness);
 
     const onStatus = ({ status }: { status: string }) => setYConnected(status === "connected");
@@ -113,6 +148,7 @@ export function useRoom(code: string) {
     return () => {
       meta.unobserve(applyLanguage);
       provider.awareness.off("change", onAwareness);
+      provider.awareness.off("change", onSanitize);
       provider.off("status", onStatus);
       provider.destroy();
       setAwareness(null);
