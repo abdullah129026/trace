@@ -46,9 +46,15 @@ MAX_TRACE_BYTES = 2 * 1024 * 1024
 # explicit marker, not a silent cut.
 MAX_STACK_FRAMES = 64
 
-# Traces kept in memory (LRU). Deliberate v1 simplification; the room-store
-# interface in rooms.py is the upgrade path to Redis/Postgres.
+# Traces kept by the in-memory fallback store (oldest evicted first).
+# v2 item 1 moves persistence to Neon Postgres behind the TraceStore
+# interface in store.py; this cap bounds only the local-dev fallback.
 TRACE_STORE_CAP = 64
+
+# How long a stored trace stays loadable (30 days, his call 2026-12-20
+# alongside the Neon datastore decision). Applies to every TraceStore
+# backend: past this age load returns None, same as an unknown id.
+TRACE_TTL_SECONDS = 30 * 24 * 60 * 60
 
 # Rooms kept in memory (oldest evicted first). Same v1 simplification.
 ROOM_STORE_CAP = 256
