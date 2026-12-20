@@ -45,8 +45,15 @@ def test_step_limit_survives_user_try_except():
 
 
 def test_wall_timeout_kills_runaway_run():
+    # One busy line, not a traced loop: a loop with an unbounded step cap
+    # accumulates a step snapshot per iteration, and on a fast machine the
+    # driver exhausts its 256 MB address-space rlimit and dies (exit 1 /
+    # SIGABRT) before the wall timeout fires, racing this test (CI run
+    # 50597269401). A single-line run records almost no steps, so only the
+    # wall clock can stop it, which is also the production case the wall
+    # timeout exists for: the 2,000-step cap already truncates traced loops.
     start = time.monotonic()
-    trace = run_trace("while True:\n    pass\n", "python", room_id="LOCAL", max_steps=10**9, wall_seconds=2)
+    trace = run_trace("x = sum(range(10**12))\n", "python", room_id="LOCAL", wall_seconds=2)
     elapsed = time.monotonic() - start
     assert trace.result.status == "error"
     assert "timed out" in trace.result.error
