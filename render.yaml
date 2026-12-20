@@ -20,3 +20,7 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: llama-3.3-70b-versatile
+      # Neon Postgres pooled connection string for the v2 datastore
+      # (30-day trace expiry). Set in the dashboard, never in this file.
+      - key: DATABASE_URL
+        sync: false
