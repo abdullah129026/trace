@@ -31,7 +31,7 @@ Trace makes the run itself the shared artifact. Paste a snippet, invite someone 
 
 In v1: rooms by shareable code, Python and JavaScript tracing (sync code only), live collaborative editing with presence, recorded traces with scrubbing, and the co-pilot.
 
-Deliberately not in v1: accounts, saved rooms, breakpoints or live step-through, a third language, a public gallery. Rooms and traces live in memory on one backend instance. These are named trade-offs, not oversights.
+Deliberately not in v1: accounts, saved rooms, breakpoints or live step-through, a third language, a public gallery. Rooms live in memory on one backend instance. Traces persist in Postgres when `DATABASE_URL` is configured (30-day expiry, playback links survive restarts) and fall back to memory for local dev; a configured but unreachable database fails the request rather than silently keeping traces in memory. These are named trade-offs, not oversights.
 
 ## Layout
 

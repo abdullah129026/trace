@@ -48,9 +48,11 @@ trade-offs, named so nobody is surprised by them later.
 
 - CORS is a wildcard: the API is public by design (rooms by code, no
   accounts, no credentials), so there is nothing credentialed to steal.
-- Rooms and traces live in memory on one instance; rate limits are
-  per-process. A second instance would need sticky sessions or the
-  Redis hook from the prompt.
+- Rooms live in memory on one instance; rate limits are per-process.
+  Traces persist in Postgres when `DATABASE_URL` is configured
+  (30-day expiry) and fail hard when it is configured but unreachable,
+  never silently falling back to memory. A second instance would need
+  sticky sessions or the Redis hook from the prompt.
 - Room codes are 6 chars from a 32-char alphabet: guessable with
   sustained probing, but rooms hold no private data and the code is the
   only sharing mechanism in v1. Failed lookups are throttled per IP

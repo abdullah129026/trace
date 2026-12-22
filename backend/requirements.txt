@@ -4,3 +4,4 @@ uvicorn==0.37.0
 httpx==0.28.1
 pycrdt-websocket==0.16.5
 websockets==17.3
+psycopg[binary]==3.3.10
